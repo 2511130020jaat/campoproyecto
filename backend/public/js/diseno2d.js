@@ -24,6 +24,10 @@ let inicioArrastreFondo = { x: 0, y: 0 };
 
 // Vista del lienzo inferior en ASIR: "2d" o "3d"
 let modoVistaEnAsir = "2d";
+let rotacion3dYaw = 0.55;
+let rotacion3dPitch = 0.65;
+let girando3d = false;
+let inicioGiro3d = { x: 0, y: 0 };
 
 // Integración ASIR IO (puerto 5000 / 5173)
 const ASIR_IO_WEB_URL = "http://localhost:5173";
@@ -36,7 +40,7 @@ const ALTO_REGLA_SUP = 24;
 
 const TEXTOS_AYUDA = {
   MOVER:
-    "🖐️ Arrastra nodos, mueve el fondo o usa la rueda del ratón para hacer zoom.",
+    "🖐️ Arrastra nodos, mueve el fondo o usa la rueda del ratón para hacer zoom (en 3D arrastra para girar).",
   BOMBA: "⛽ Haz clic en tu terreno para ubicar la Bomba o fuente de agua.",
   VALVULA:
     "💧 Haz clic en tu terreno para añadir una electroválvula o punto de riego.",
@@ -1027,20 +1031,39 @@ function resetearVistaCanvas(redibujar = true) {
   const altoMetros =
     parseFloat(document.getElementById("inpAltoMetros").value) || 80;
 
+  let minX = 0;
+  let maxX = anchoMetros;
+  let minY = 0;
+  let maxY = altoMetros;
+
+  if (Array.isArray(contornoMetros) && contornoMetros.length >= 3) {
+    minX = Math.min(...contornoMetros.map((p) => p.x));
+    maxX = Math.max(...contornoMetros.map((p) => p.x));
+    minY = Math.min(...contornoMetros.map((p) => p.y));
+    maxY = Math.max(...contornoMetros.map((p) => p.y));
+  }
+
+  const spanX = Math.max(5, maxX - minX);
+  const spanY = Math.max(5, maxY - minY);
   const areaUtilW = Math.max(200, W - ANCHO_REGLA_IZQ - 80);
   const areaUtilH = Math.max(200, H - ALTO_REGLA_SUP - 80);
 
-  escalaBasePxPorMetro = Math.min(
-    areaUtilW / anchoMetros,
-    areaUtilH / altoMetros,
-  );
+  escalaBasePxPorMetro = Math.min(areaUtilW / spanX, areaUtilH / spanY);
   zoomCanvas = 1.0;
+  rotacion3dYaw = 0.55;
+  rotacion3dPitch = 0.65;
 
-  const dibujoW = anchoMetros * escalaBasePxPorMetro;
-  const dibujoH = altoMetros * escalaBasePxPorMetro;
+  const centroMundoX = (minX + maxX) / 2;
+  const centroMundoY = (minY + maxY) / 2;
 
-  panCanvasX = ANCHO_REGLA_IZQ + (W - ANCHO_REGLA_IZQ - dibujoW) / 2;
-  panCanvasY = ALTO_REGLA_SUP + (H - ALTO_REGLA_SUP - dibujoH) / 2;
+  panCanvasX =
+    ANCHO_REGLA_IZQ +
+    (W - ANCHO_REGLA_IZQ) / 2 -
+    centroMundoX * escalaBasePxPorMetro;
+  panCanvasY =
+    ALTO_REGLA_SUP +
+    (H - ALTO_REGLA_SUP) / 2 -
+    centroMundoY * escalaBasePxPorMetro;
 
   const lbl = document.getElementById("lblNivelZoom");
   if (lbl) lbl.innerText = "100%";
@@ -1083,6 +1106,10 @@ function inicializarEventosCanvas() {
   const canvas = document.getElementById("canvasDiseno2d");
   if (!canvas) return;
 
+  canvas.addEventListener("contextmenu", (e) => {
+    if (modoVistaEnAsir === "3d") e.preventDefault();
+  });
+
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
@@ -1109,6 +1136,19 @@ function inicializarEventosCanvas() {
     document.getElementById("lblCoordsCursor").innerText =
       "X: " + pos.x.toFixed(1) + " m | Y: " + pos.y.toFixed(1) + " m";
 
+    if (girando3d) {
+      const dx = e.clientX - inicioGiro3d.x;
+      const dy = e.clientY - inicioGiro3d.y;
+      rotacion3dYaw += dx * 0.01;
+      rotacion3dPitch = Math.max(
+        0.2,
+        Math.min(1.25, rotacion3dPitch + dy * 0.008),
+      );
+      inicioGiro3d = { x: e.clientX, y: e.clientY };
+      redibujarLienzo();
+      return;
+    }
+
     if (nodoArrastrado) {
       nodoArrastrado.x = pos.x;
       nodoArrastrado.y = pos.y;
@@ -1130,6 +1170,17 @@ function inicializarEventosCanvas() {
   canvas.addEventListener("mousedown", (e) => {
     const pos = obtenerPosicionMetros(e);
     const nodoClic = buscarNodoCercano(pos.x, pos.y);
+
+    if (
+      modoVistaEnAsir === "3d" &&
+      (e.button === 2 ||
+        e.shiftKey ||
+        (herramientaActiva === "MOVER" && !nodoClic))
+    ) {
+      girando3d = true;
+      inicioGiro3d = { x: e.clientX, y: e.clientY };
+      return;
+    }
 
     if (herramientaActiva === "MOVER") {
       if (nodoClic) {
@@ -1167,6 +1218,7 @@ function inicializarEventosCanvas() {
   window.addEventListener("mouseup", () => {
     nodoArrastrado = null;
     arrastrandoFondo = false;
+    girando3d = false;
   });
 }
 
@@ -1288,14 +1340,42 @@ function dibujarVista3DEnAsir(
   aPantallaY,
   alcanceMaxMesh,
 ) {
-  const elevacionBasePx = 22;
+  const anchoMetros =
+    parseFloat(document.getElementById("inpAnchoMetros")?.value) || 100;
+  const altoMetros =
+    parseFloat(document.getElementById("inpAltoMetros")?.value) || 80;
+
+  let minX = 0;
+  let maxX = anchoMetros;
+  let minY = 0;
+  let maxY = altoMetros;
+
+  if (Array.isArray(contornoMetros) && contornoMetros.length >= 3) {
+    minX = Math.min(...contornoMetros.map((p) => p.x));
+    maxX = Math.max(...contornoMetros.map((p) => p.x));
+    minY = Math.min(...contornoMetros.map((p) => p.y));
+    maxY = Math.max(...contornoMetros.map((p) => p.y));
+  }
+
+  const cxM = (minX + maxX) / 2;
+  const cyM = (minY + maxY) / 2;
+  const centroPantallaX = aPantallaX(cxM);
+  const centroPantallaY = aPantallaY(cyM);
+
+  const cosY = Math.cos(rotacion3dYaw);
+  const sinY = Math.sin(rotacion3dYaw);
+  const escAlt = 14 * (pxPorMetro / 6);
 
   const proyectar3D = (xM, yM, alturaM = 0) => {
-    const sx = aPantallaX(xM);
-    const sy = aPantallaY(yM);
+    const dx = (xM - cxM) * pxPorMetro;
+    const dy = (yM - cyM) * pxPorMetro;
+
+    const rotX = dx * cosY - dy * sinY;
+    const rotY = dx * sinY + dy * cosY;
+
     return {
-      x: sx + alturaM * 0.35 * pxPorMetro * 0.45,
-      y: sy - alturaM * elevacionBasePx * (pxPorMetro / 6),
+      x: centroPantallaX + rotX,
+      y: centroPantallaY + rotY * rotacion3dPitch - alturaM * escAlt,
     };
   };
 
@@ -1356,7 +1436,7 @@ function dibujarVista3DEnAsir(
       const p2 = proyectar3D(arista.destino.x, arista.destino.y, 0.15);
       ctx.save();
       ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
@@ -1376,7 +1456,7 @@ function dibujarVista3DEnAsir(
       ctx.save();
       ctx.setLineDash([6, 6]);
       ctx.strokeStyle = fueraRango ? "#f43f5e" : "#a7f3d0";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
@@ -1384,6 +1464,11 @@ function dibujarVista3DEnAsir(
       ctx.restore();
     });
   }
+
+  const radio3d = Math.max(
+    4,
+    Math.min(8, Math.round(6 * Math.sqrt(zoomCanvas))),
+  );
 
   nodosPlano.forEach((nodo) => {
     const alturaM =
@@ -1393,43 +1478,41 @@ function dibujarVista3DEnAsir(
     const estilo = ESTILOS_NODO[nodo.tipo] || ESTILOS_NODO.VALVULA;
 
     ctx.save();
-    ctx.strokeStyle = "rgba(226, 232, 240, 0.65)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(226, 232, 240, 0.55)";
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(base.x, base.y);
     ctx.lineTo(cima.x, cima.y);
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(cima.x, cima.y, 13, 0, Math.PI * 2);
+    ctx.arc(cima.x, cima.y, radio3d, 0, Math.PI * 2);
     ctx.fillStyle = estilo.color;
     ctx.fill();
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 1.8;
     ctx.strokeStyle = estilo.borde;
     ctx.stroke();
 
-    ctx.font = "12px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(estilo.icono, cima.x, cima.y + 1);
-
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 11px sans-serif";
-    ctx.fillText(nodo.etiqueta + " (3D)", cima.x, cima.y - 18);
+    if (zoomCanvas >= 1.2) {
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 8px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(nodo.etiqueta, cima.x, cima.y - radio3d - 4);
+    }
     ctx.restore();
   });
 
   ctx.save();
   ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-  ctx.fillRect(W - 155, ALTO_REGLA_SUP + 10, 142, 24);
+  ctx.fillRect(W - 195, ALTO_REGLA_SUP + 10, 182, 24);
   ctx.strokeStyle = "#818cf8";
   ctx.lineWidth = 1;
-  ctx.strokeRect(W - 155, ALTO_REGLA_SUP + 10, 142, 24);
+  ctx.strokeRect(W - 195, ALTO_REGLA_SUP + 10, 182, 24);
   ctx.fillStyle = "#c7d2fe";
-  ctx.font = "bold 11px monospace";
+  ctx.font = "bold 10px monospace";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("VISTA 3D — ASIR", W - 84, ALTO_REGLA_SUP + 22);
+  ctx.fillText("3D — Arrastra para girar", W - 104, ALTO_REGLA_SUP + 22);
   ctx.restore();
 }
 
@@ -1667,33 +1750,49 @@ function redibujarLienzo() {
       });
     }
 
+    const factorEscalaVisual = Math.max(
+      0.45,
+      Math.min(1.05, Math.sqrt(zoomCanvas)),
+    );
+    const radio = Math.max(
+      4,
+      Math.min(9, Math.round(6.5 * factorEscalaVisual)),
+    );
+    const tamIcono = Math.max(7, Math.min(10, Math.round(radio * 0.9)));
+    const tamFuente = Math.max(
+      7,
+      Math.min(9, Math.round(8 * factorEscalaVisual)),
+    );
+
     nodosPlano.forEach((nodo) => {
       const sx = aPantallaX(nodo.x);
       const sy = aPantallaY(nodo.y);
       const estilo = ESTILOS_NODO[nodo.tipo] || ESTILOS_NODO.VALVULA;
-      const radio = 15;
 
       ctx.save();
       ctx.beginPath();
       ctx.arc(sx, sy, radio, 0, Math.PI * 2);
       ctx.fillStyle = estilo.color;
       ctx.fill();
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = Math.max(1.2, radio * 0.16);
       ctx.strokeStyle = estilo.borde;
       ctx.stroke();
 
-      ctx.font = "13px sans-serif";
+      ctx.font = `${tamIcono}px sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(estilo.icono, sx, sy + 1);
+      ctx.fillText(estilo.icono, sx, sy + 0.5);
 
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 11px sans-serif";
-      ctx.fillText(
-        nodo.etiqueta + " (" + nodo.x + "," + nodo.y + ")",
-        sx,
-        sy + radio + 11,
-      );
+      if (zoomCanvas >= 1.15) {
+        const textoEtiqueta =
+          zoomCanvas >= 1.7
+            ? `${nodo.etiqueta} (${nodo.x},${nodo.y})`
+            : nodo.etiqueta;
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = `bold ${tamFuente}px sans-serif`;
+        ctx.fillText(textoEtiqueta, sx, sy + radio + tamFuente + 2);
+      }
       ctx.restore();
     });
   }
