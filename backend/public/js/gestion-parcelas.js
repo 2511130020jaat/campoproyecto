@@ -672,6 +672,7 @@ function obtenerCamposConsolidados() {
 function actualizarListasCamposGenerales() {
   const selCampo = document.getElementById("selCampoGeneral");
   const selFiltro = document.getElementById("selFiltroCampoGestion");
+  const selEliminar = document.getElementById("selCampoEliminar");
   const txtCampo = document.getElementById("txtCampoGeneral");
 
   const camposOrdenados = obtenerCamposConsolidados();
@@ -712,6 +713,24 @@ function actualizarListasCamposGenerales() {
       selFiltro.value = previo;
     } else {
       selFiltro.value = "TODOS";
+    }
+  }
+
+  if (selEliminar) {
+    const previoEliminar = selEliminar.value;
+    selEliminar.innerHTML =
+      '<option value="">-- Selecciona un campo --</option>';
+    camposOrdenados
+      .filter((c) => c.id != null)
+      .forEach((c) => {
+        selEliminar.innerHTML += `<option value="${c.id}">🏡 ${c.nombre}</option>`;
+      });
+
+    if (
+      previoEliminar &&
+      Array.from(selEliminar.options).some((o) => o.value === previoEliminar)
+    ) {
+      selEliminar.value = previoEliminar;
     }
   }
 }
@@ -893,8 +912,9 @@ function renderizarTablaGestion() {
   }
 
   tbody.innerHTML = "";
-  filtradas.forEach((p) => {
-    const nombre = p.parcela || p.nombre || "Parcela #" + p.id;
+  filtradas.forEach((p, index) => {
+    const numeroFila = index + 1;
+    const nombre = p.parcela || p.nombre || `Parcela #${numeroFila}`;
     const cultivo = p.cultivo || "General";
     const cg = (p.campo_general || "").trim();
     const pol = parsearPoligonoGuardado(p.poligono_json);
@@ -919,7 +939,7 @@ function renderizarTablaGestion() {
 
     tbody.innerHTML += `
       <tr class="hover:bg-slate-750/60 transition">
-        <td class="p-3.5 font-mono font-bold text-sky-400">#${p.id}</td>
+        <td class="p-3.5 font-mono font-bold text-sky-400">#${numeroFila}</td>
         <td class="p-3.5">
           ${
             cg
@@ -1291,6 +1311,78 @@ async function guardarParcelaDesdeFormulario() {
     }
   } catch (err) {
     alert("Error de conexión con el servidor.");
+  }
+}
+
+async function eliminarCampoSeleccionado() {
+  const select = document.getElementById("selCampoEliminar");
+  const campoId = select ? select.value : "";
+
+  if (!campoId) {
+    alert("Selecciona primero el campo que deseas eliminar.");
+    return;
+  }
+
+  const campoObj = obtenerCamposConsolidados().find(
+    (c) => String(c.id) === String(campoId),
+  );
+  const nombreCampo =
+    campoObj?.nombre ||
+    select.options[select.selectedIndex]?.textContent
+      ?.replace(/^🏡\s*/, "")
+      .trim() ||
+    "este campo";
+
+  const confirmar = confirm(
+    `¿Seguro que deseas eliminar el campo "${nombreCampo}" (#${campoId})?\n\nSus parcelas quedarán como independientes ("Sin campo") y se limpiarán los dispositivos ligados a este campo.`,
+  );
+  if (!confirmar) return;
+
+  try {
+    const res = await fetch(`/api/campos/${encodeURIComponent(campoId)}`, {
+      method: "DELETE",
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      alert("❌ Error: " + (data.error || "No se pudo eliminar el campo."));
+      return;
+    }
+
+    contornosCamposGuardados = contornosCamposGuardados.filter(
+      (item) =>
+        String(item.id) !== String(campoId) &&
+        normalizarTexto(item.nombre) !== normalizarTexto(nombreCampo),
+    );
+    guardarContornosCamposLocal();
+
+    if (
+      ultimoCampoCreado &&
+      (String(ultimoCampoCreado.id) === String(campoId) ||
+        normalizarTexto(ultimoCampoCreado.nombre) ===
+          normalizarTexto(nombreCampo))
+    ) {
+      ultimoCampoCreado = null;
+      const banner = document.getElementById("bannerCampoCreado");
+      if (banner) banner.classList.add("hidden");
+    }
+
+    if (
+      normalizarTexto(document.getElementById("txtCampoGeneral")?.value) ===
+      normalizarTexto(nombreCampo)
+    ) {
+      document.getElementById("txtCampoGeneral").value = "";
+      if (document.getElementById("selCampoGeneral")) {
+        document.getElementById("selCampoGeneral").value = "";
+      }
+    }
+
+    select.value = "";
+    alert(data.mensaje || "✅ Campo eliminado correctamente.");
+    await cargarParcelasGestion();
+  } catch (err) {
+    console.error("Error al eliminar campo:", err);
+    alert("Error de conexión al eliminar el campo.");
   }
 }
 

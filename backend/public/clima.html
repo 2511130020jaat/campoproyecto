@@ -17,16 +17,98 @@
     <script src="/js/sidebar.js"></script>
     <script src="/js/clima.js" defer></script>
     <style>
+      .clima-view {
+        --c-base: var(--asir-surface);
+        --c-soft: var(--asir-subsurface);
+        --c-border: var(--asir-border);
+        --c-ink: var(--asir-text);
+        --c-muted: var(--asir-text-muted);
+        --c-main: var(--asir-primary);
+        --c-alert: #d97706;
+      }
+
+      html[data-theme="predeterminado"] .clima-view,
+      html[data-theme="oscuro"] .clima-view {
+        --c-alert: #f59e0b;
+      }
+
+      .clima-bloque {
+        background-color: var(--c-base);
+        border: 1px solid var(--c-border);
+        color: var(--c-ink);
+        border-radius: 16px !important;
+      }
+
+      html[data-theme="predeterminado"] .clima-bloque,
+      html[data-theme="oscuro"] .clima-bloque {
+        background: linear-gradient(
+          160deg,
+          color-mix(in srgb, var(--c-base) 80%, transparent),
+          color-mix(in srgb, var(--c-soft) 70%, transparent)
+        );
+        backdrop-filter: blur(12px);
+      }
+
+      .clima-panel-oscuro-traslucido {
+        background: rgba(10, 16, 13, 0.82) !important;
+        backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
+        color: #ffffff !important;
+        border-radius: 16px !important;
+      }
+
+      .clima-panel-oscuro-traslucido .clima-texto-blanco {
+        color: #ffffff !important;
+      }
+
+      .clima-panel-oscuro-traslucido .clima-texto-suave {
+        color: rgba(255, 255, 255, 0.8) !important;
+      }
+
+      .clima-ficha {
+        background-color: var(--c-soft);
+        border: 1px solid var(--c-border);
+        color: var(--c-ink);
+        border-radius: 12px !important;
+      }
+
+      html[data-theme="predeterminado"] .clima-ficha,
+      html[data-theme="oscuro"] .clima-ficha {
+        background-color: color-mix(in srgb, var(--c-soft) 76%, transparent);
+        backdrop-filter: blur(8px);
+      }
+
+      .clima-chip-main {
+        background-color: var(--asir-primary-dim);
+        color: var(--c-main);
+        border: 1px solid color-mix(in srgb, var(--c-main) 35%, transparent);
+      }
+
+      .clima-chip-alert {
+        background-color: color-mix(in srgb, var(--c-alert) 15%, transparent);
+        color: var(--c-alert);
+        border: 1px solid color-mix(in srgb, var(--c-alert) 40%, transparent);
+      }
+
+      .clima-btn-main {
+        background-color: var(--asir-btn-primary);
+        color: var(--asir-btn-primary-text);
+      }
+
+      .clima-btn-main:hover {
+        background-color: var(--asir-btn-primary-hover);
+      }
+
       .leaflet-tooltip.asir-map-label {
-        background: rgba(6, 17, 26, 0.92);
-        border: 1px solid rgba(52, 211, 153, 0.65);
-        color: #ecfdf5;
+        background: rgba(10, 16, 13, 0.9);
+        border: 1px solid var(--c-main);
+        color: #ffffff;
         font-size: 11px;
         font-weight: 700;
         border-radius: 8px;
         padding: 3px 8px;
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
       }
+
       .leaflet-tooltip.asir-map-label::before {
         display: none;
       }
@@ -35,48 +117,55 @@
   <body class="font-sans flex min-h-screen">
     <div id="sidebar-container"></div>
 
-    <main class="flex-grow p-5 md:p-7 space-y-7 min-w-0">
+    <main
+      class="clima-view flex-grow p-5 md:p-8 space-y-6 min-w-0 max-w-[1580px] mx-auto"
+    >
       <!-- ENCABEZADO -->
       <header
-        class="flex flex-wrap items-center justify-between gap-4 border-b border-emerald-500/20 pb-4"
+        class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b"
+        style="border-color: var(--c-border)"
       >
         <div class="flex items-center gap-3">
-          <button id="btnMenu" class="lg:hidden text-2xl text-slate-300">
+          <button
+            id="btnMenu"
+            type="button"
+            class="lg:hidden text-2xl"
+            style="color: var(--c-muted)"
+            aria-label="Abrir menú"
+          >
             ☰
           </button>
           <div>
-            <h2
-              class="text-xl font-extrabold tracking-tight bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 bg-clip-text text-transparent"
-            >
-              🌦️ Centro Agroclimático y Radar
+            <h2 class="text-2xl font-extrabold tracking-tight">
+              Centro Agroclimático y Radar
             </h2>
-            <p class="text-xs text-slate-400">
-              Estado climático del campo, pronóstico separado y mapa satelital
+            <p class="text-xs" style="color: var(--c-muted)">
+              Lectura de campo y visor satelital de parcela
             </p>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onclick="irAMiCampo()"
-            class="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold px-4 py-2 rounded-xl border border-emerald-400/40 shadow transition flex items-center gap-1.5"
+            class="clima-btn-main text-xs font-bold px-4 py-2 rounded-lg transition cursor-pointer"
           >
-            <span>🏡</span> Ir a Mi Campo
+            Ir a Mi Campo
           </button>
 
           <button
             type="button"
             onclick="usarUbicacionGPS(false)"
-            class="asir-subcard hover:border-cyan-400/70 text-cyan-300 text-xs font-bold px-3.5 py-2 rounded-xl border transition flex items-center gap-1.5"
+            class="clima-ficha text-xs font-semibold px-3 py-2 transition cursor-pointer"
           >
-            <span>📍</span> Mi GPS
+            Mi GPS
           </button>
 
           <select
             id="selParcelaClima"
             onchange="cambiarSeleccionClima()"
-            class="bg-[#091520] border border-emerald-500/30 hover:border-emerald-400/60 text-slate-200 text-xs rounded-xl px-3.5 py-2 font-semibold focus:outline-none focus:border-cyan-400 transition"
+            class="clima-ficha text-xs font-semibold px-3 py-2 focus:outline-none transition cursor-pointer"
           >
             <option value="">Cargando campos...</option>
           </select>
@@ -85,122 +174,111 @@
             type="button"
             onclick="recargarClimaActual()"
             title="Actualizar pronóstico"
-            class="asir-subcard hover:border-emerald-400/50 text-slate-200 text-xs font-semibold px-3 py-2 rounded-xl border transition"
+            aria-label="Actualizar pronóstico"
+            class="clima-ficha text-xs font-semibold px-3 py-2 transition cursor-pointer"
           >
-            🔄
+            ↻
           </button>
         </div>
       </header>
 
-      <!-- FILA 1: CLIMA ACTUAL (5 COLS) + MAPA SATELITAL CON LEYENDA (7 COLS) -->
-      <section class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
-        <!-- TARJETA 1: CLIMA ACTUAL Y RECOMENDACIÓN (LIMPIA Y ESPACIADA) -->
-        <div
-          class="xl:col-span-5 asir-glass asir-neon-card rounded-3xl p-6 flex flex-col justify-between gap-6 relative overflow-hidden"
+      <!-- FILA 1: CLIMA VERTICAL (4 COLS) + PARCELA COMPLETA (8 COLS) -->
+      <section class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        <!-- BLOQUE IZQUIERDO: TRASLÚCIDO OSCURO CON LETRA BLANCA NÍTIDA -->
+        <aside
+          class="xl:col-span-4 clima-panel-oscuro-traslucido p-6 flex flex-col justify-between gap-5"
         >
-          <div
-            class="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-emerald-400 to-cyan-400 opacity-80"
-          ></div>
-
-          <!-- Ubicación -->
           <div class="space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <span
                 id="badgeFuenteUbicacion"
-                class="bg-emerald-500/15 text-emerald-300 border border-emerald-400/35 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                class="clima-chip-main text-[11px] font-bold px-2.5 py-0.5 rounded-full"
               >
-                🏡 Campo General
+                Campo General
               </span>
               <span
                 id="lblHoraActualizacion"
-                class="text-[11px] font-mono text-slate-400"
+                class="text-[11px] font-mono clima-texto-suave"
               >
                 Hoy --:-- hrs
               </span>
             </div>
             <h3
               id="lblUbicacionGeografica"
-              class="text-lg font-extrabold text-white truncate pt-1"
+              class="text-xl font-extrabold pt-1 clima-texto-blanco"
             >
               Cargando ubicación...
             </h3>
-            <p id="lblSubtituloCampo" class="text-xs text-slate-400 truncate">
+            <p
+              id="lblSubtituloCampo"
+              class="text-xs leading-snug clima-texto-blanco"
+            >
               Sincronizando sectores...
             </p>
           </div>
 
-          <!-- Temperatura Central -->
-          <div
-            class="asir-subcard rounded-2xl p-5 border flex items-center justify-between gap-4"
-          >
-            <div class="flex items-center gap-4">
-              <span id="iconoHeroClima" class="text-5xl select-none">⛅</span>
-              <div>
-                <div class="flex items-start">
-                  <span
-                    id="kpiTempActual"
-                    class="text-5xl font-black text-white tracking-tight"
-                    >--</span
-                  >
-                  <span class="text-xl font-bold text-cyan-300 mt-1 ml-0.5"
-                    >°C</span
-                  >
+          <div class="clima-ficha p-5 space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span id="iconoHeroClima" class="text-4xl select-none">⛅</span>
+                <div>
+                  <div class="flex items-baseline gap-1">
+                    <span
+                      id="kpiTempActual"
+                      class="text-6xl font-black tracking-tight leading-none"
+                      >--</span
+                    >
+                    <span class="text-xl font-bold" style="color: var(--c-main)"
+                      >°C</span
+                    >
+                  </div>
                 </div>
-                <p
-                  id="kpiSubTemp"
-                  class="text-xs text-slate-400 font-medium mt-1"
+              </div>
+              <div class="text-right space-y-1">
+                <span
+                  id="badgeDecisionClima"
+                  class="clima-chip-alert inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full"
                 >
-                  Mín --° / Máx --° • HR --%
+                  Estable
+                </span>
+                <p
+                  id="txtAlertaHeroCorta"
+                  class="text-xs font-medium"
+                  style="color: var(--c-muted)"
+                >
+                  Sin eventos bruscos
                 </p>
               </div>
             </div>
 
-            <div class="text-right space-y-1.5">
-              <span
-                id="badgeDecisionClima"
-                class="inline-block bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[11px] font-bold px-3 py-0.5 rounded-full"
-              >
-                ● Estable
-              </span>
-              <p
-                id="txtAlertaHeroCorta"
-                class="text-xs text-slate-300 font-medium"
-              >
-                Sin eventos bruscos
-              </p>
+            <div
+              class="pt-3 border-t text-xs font-medium"
+              style="border-color: var(--c-border); color: var(--c-muted)"
+            >
+              <span id="kpiSubTemp">Mín --° / Máx --° · HR --%</span>
             </div>
           </div>
 
-          <!-- Consejo Práctico de Riego -->
-          <div
-            class="asir-advice-card rounded-2xl p-4 border flex items-center justify-between gap-4"
-          >
-            <p
-              id="txtConsejoRiegoClima"
-              class="text-xs text-slate-200 leading-relaxed"
-            >
+          <div class="clima-ficha p-4 space-y-3">
+            <p id="txtConsejoRiegoClima" class="text-xs leading-relaxed">
               Evaluando humedad y pronóstico para tus parcelas...
             </p>
-            <a
-              href="/riego.html"
-              class="shrink-0 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold px-4 py-2 rounded-xl transition shadow"
-            >
-              Riego →
-            </a>
+            <div class="flex justify-end">
+              <a
+                href="/riego.html"
+                class="clima-btn-main text-xs font-bold px-4 py-2 rounded-lg transition"
+              >
+                Control de Riego →
+              </a>
+            </div>
           </div>
-        </div>
+        </aside>
 
-        <!-- TARJETA 2: VISOR SATELITAL DEL CAMPO (7 COLS) -->
-        <div
-          class="xl:col-span-7 asir-glass asir-cyan-card rounded-3xl overflow-hidden flex flex-col relative min-h-[360px]"
-        >
+        <!-- BLOQUE DERECHO: BUSCADOR/CONTROLES + MAPA PRINCIPAL -->
+        <div class="xl:col-span-8 clima-bloque p-4 flex flex-col gap-3">
           <div
-            class="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-cyan-400 via-emerald-400 to-transparent opacity-80 z-20"
-          ></div>
-
-          <!-- Barra Superior del Mapa -->
-          <div
-            class="p-3.5 border-b border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 bg-slate-950/55"
+            class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b"
+            style="border-color: var(--c-border)"
           >
             <div class="relative flex-grow max-w-xs">
               <div class="flex gap-1.5">
@@ -208,20 +286,21 @@
                   type="text"
                   id="txtBuscarLugarClima"
                   onkeydown="if (event.key === 'Enter') buscarLugarClima();"
-                  placeholder="🔍 Buscar distrito o valle..."
-                  class="w-full bg-slate-900/90 border border-slate-700/90 focus:border-cyan-400 text-slate-200 text-xs rounded-xl px-3 py-1.5 focus:outline-none transition"
+                  placeholder="Buscar distrito, provincia o región..."
+                  class="clima-ficha w-full text-xs px-3 py-1.5 focus:outline-none"
                 />
                 <button
                   type="button"
                   onclick="buscarLugarClima()"
-                  class="bg-cyan-600/85 hover:bg-cyan-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition"
+                  class="clima-btn-main text-xs font-bold px-3 py-1.5 rounded-lg transition cursor-pointer"
                 >
                   Ir
                 </button>
               </div>
               <div
                 id="listaResultadosLugar"
-                class="hidden absolute left-0 right-0 mt-1.5 bg-slate-950 border border-cyan-500/40 rounded-xl shadow-2xl z-30 overflow-hidden divide-y divide-slate-800"
+                class="hidden clima-bloque shadow-xl absolute left-0 right-0 mt-1.5 z-30 overflow-hidden divide-y"
+                style="border-color: var(--c-border)"
               ></div>
             </div>
 
@@ -230,83 +309,69 @@
                 type="button"
                 id="btnLimpiarPin"
                 onclick="limpiarPinExplorado()"
-                class="hidden bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-400/50 text-xs px-2.5 py-1.5 rounded-xl font-bold transition flex items-center gap-1"
+                class="hidden clima-chip-alert text-xs px-2.5 py-1.5 rounded-lg font-bold transition cursor-pointer"
               >
-                <span>✕</span> Quitar pin
-              </button>
-
-              <button
-                type="button"
-                id="btnToggleRadar"
-                onclick="alternarRadarLluvia()"
-                class="asir-subcard hover:border-cyan-400/50 text-slate-300 text-xs px-3 py-1.5 rounded-xl border font-semibold transition flex items-center gap-1.5"
-              >
-                <span>🌧️</span> Radar: OFF
+                ✕ Pin
               </button>
 
               <button
                 type="button"
                 id="btnCapaMapaClima"
                 onclick="alternarCapaMapaClima()"
-                class="asir-subcard hover:border-emerald-400/50 text-slate-200 text-xs px-3 py-1.5 rounded-xl border font-semibold transition"
+                class="clima-ficha text-xs px-3 py-1.5 font-semibold transition cursor-pointer"
               >
-                🗺️ Calles
+                Calles
               </button>
             </div>
           </div>
 
-          <!-- Lienzo del Mapa -->
-          <div class="relative flex-grow w-full min-h-[310px]">
-            <div id="mapaClima" class="w-full h-full min-h-[310px] z-10"></div>
-
-            <!-- Leyenda flotante de estado hídrico de polígonos -->
+          <div class="clima-ficha overflow-hidden flex flex-col flex-grow">
             <div
-              class="absolute bottom-3 left-3 z-20 bg-slate-950/85 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 flex flex-wrap items-center gap-3 text-[10px] font-semibold text-slate-200 shadow-lg"
+              class="px-3 py-2 border-b flex items-center justify-between text-xs"
+              style="border-color: var(--c-border)"
             >
-              <span class="flex items-center gap-1"
-                ><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
-                Humedad óptima</span
+              <span class="font-bold">Vista de Parcela</span>
+              <span
+                id="lblEtiquetaParcelaMapa"
+                class="text-[11px] truncate"
+                style="color: var(--c-muted)"
+                >Lotes activos</span
               >
-              <span class="flex items-center gap-1"
-                ><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-                Déficit hídrico</span
-              >
-              <span class="flex items-center gap-1"
-                ><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
-                Lluvia / Atención</span
-              >
+            </div>
+            <div class="relative flex-grow min-h-[300px] w-full">
+              <div id="mapaClima" class="w-full h-full z-10"></div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- FILA 2: PRONÓSTICO SEPARADO A ANCHO COMPLETO (SIN COMPRIMIR) -->
-      <section class="asir-glass asir-cyan-card rounded-3xl p-6 space-y-5">
+      <!-- PRONÓSTICO ESCALONADO (POR HORAS / PRÓXIMOS 7 DÍAS) -->
+      <section class="clima-bloque p-6 space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
-            <div
-              class="asir-subcard p-1 rounded-xl border inline-flex items-center gap-1"
-            >
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="clima-ficha p-1 inline-flex items-center gap-1">
               <button
                 type="button"
                 id="btnTabHoras"
                 onclick="cambiarTabPronostico('horas')"
-                class="px-4 py-1.5 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-bold clima-btn-main transition cursor-pointer"
               >
-                🕒 Evolución por Horas
+                Por Horas
               </button>
               <button
                 type="button"
                 id="btnTab7Dias"
                 onclick="cambiarTabPronostico('dias')"
-                class="px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+                style="color: var(--c-muted)"
               >
-                📅 Próximos 7 Días
+                Próximos 7 Días
               </button>
             </div>
             <span
               id="lblSubtituloPronostico"
-              class="hidden sm:inline text-xs text-slate-400"
+              class="text-xs"
+              style="color: var(--c-muted)"
             >
               Intervalos cada 3 horas para planificación diaria
             </span>
@@ -315,21 +380,19 @@
           <button
             type="button"
             onclick="abrirModalCurvas()"
-            class="text-xs font-bold text-cyan-300 hover:text-white bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-400/35 px-4 py-2 rounded-xl transition"
+            class="clima-ficha text-xs font-bold px-3.5 py-2 transition cursor-pointer"
           >
-            📊 Ver Curvas 24h y Datos Técnicos
+            Curvas 24h y Datos Técnicos
           </button>
         </div>
 
-        <!-- VISTA A: PRÓXIMAS HORAS (6 TARJETAS ESPACIADAS A ANCHO COMPLETO) -->
         <div id="panelTabHoras">
           <div
             id="gridHorariaWidget"
-            class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-center"
+            class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-center"
           ></div>
         </div>
 
-        <!-- VISTA B: PRÓXIMOS 7 DÍAS (7 TARJETAS ESPACIADAS A ANCHO COMPLETO) -->
         <div id="panelTab7Dias" class="hidden">
           <div
             id="lista7DiasLimpia"
@@ -338,19 +401,22 @@
         </div>
       </section>
 
-      <!-- FILA 3: VIGILANCIA OFICIAL PERÚ (ENFEN / SENAMHI) -->
-      <section class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <!-- REFERENCIAS OFICIALES -->
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div
-          class="asir-glass asir-neon-card rounded-2xl px-5 py-3.5 flex items-center justify-between gap-4"
+          class="clima-bloque px-5 py-3.5 flex items-center justify-between gap-4"
         >
           <div class="flex items-center gap-3 min-w-0">
             <span
-              class="bg-cyan-500/15 text-cyan-300 border border-cyan-400/35 text-[10px] font-extrabold px-2.5 py-1 rounded-lg shrink-0"
-              >🇵🇪 ENFEN</span
+              class="clima-chip-main text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0"
+              >ENFEN</span
             >
-            <p class="text-xs text-slate-300 truncate">
-              Vigilancia El Niño / La Niña •
-              <span id="badgeEstadoEnfen" class="text-emerald-300 font-bold"
+            <p class="text-xs truncate">
+              Vigilancia El Niño / La Niña ·
+              <span
+                id="badgeEstadoEnfen"
+                class="font-bold"
+                style="color: var(--c-main)"
                 >Neutro</span
               >
             </p>
@@ -359,29 +425,31 @@
             href="https://enfen.imarpe.gob.pe/"
             target="_blank"
             rel="noopener noreferrer"
-            class="shrink-0 text-xs font-bold text-cyan-300 hover:underline"
+            class="shrink-0 text-xs font-bold hover:underline"
+            style="color: var(--c-main)"
           >
             Boletín ↗
           </a>
         </div>
 
         <div
-          class="asir-glass asir-neon-card rounded-2xl px-5 py-3.5 flex items-center justify-between gap-4"
+          class="clima-bloque px-5 py-3.5 flex items-center justify-between gap-4"
         >
           <div class="flex items-center gap-3 min-w-0">
             <span
-              class="bg-amber-500/15 text-amber-300 border border-amber-400/35 text-[10px] font-extrabold px-2.5 py-1 rounded-lg shrink-0"
-              >🇵🇪 SENAMHI</span
+              class="clima-chip-alert text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0"
+              >SENAMHI</span
             >
-            <p id="txtResumenSenamhi" class="text-xs text-slate-300 truncate">
-              Avisos agrometeorológicos • Condiciones estables
+            <p id="txtResumenSenamhi" class="text-xs truncate">
+              Avisos agrometeorológicos · Condiciones estables
             </p>
           </div>
           <a
             href="https://www.senamhi.gob.pe/?p=aviso-meteorologico"
             target="_blank"
             rel="noopener noreferrer"
-            class="shrink-0 text-xs font-bold text-amber-300 hover:underline"
+            class="shrink-0 text-xs font-bold hover:underline"
+            style="color: var(--c-alert)"
           >
             Avisos ↗
           </a>
@@ -389,111 +457,123 @@
       </section>
     </main>
 
-    <!-- MODAL FLOTANTE: CURVAS 24H Y DATOS TÉCNICOS CON HORA EXACTA -->
+    <!-- MODAL: CURVAS 24H Y DATOS TÉCNICOS -->
     <div
       id="modalCurvasClima"
       onclick="if (event.target === this) cerrarModalCurvas();"
-      class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
     >
       <div
-        class="asir-glass border border-emerald-400/45 shadow-2xl rounded-3xl w-full max-w-4xl p-5 sm:p-6 space-y-5 relative"
+        class="clima-view clima-bloque w-full max-w-4xl p-5 sm:p-6 space-y-5 shadow-2xl"
       >
         <div
-          class="flex items-center justify-between gap-3 border-b border-emerald-500/20 pb-3.5"
+          class="flex items-center justify-between gap-3 pb-3.5 border-b"
+          style="border-color: var(--c-border)"
         >
           <div>
             <span
-              class="text-[10px] font-bold uppercase tracking-wider text-cyan-300"
+              class="text-[11px] font-semibold"
+              style="color: var(--c-muted)"
               >Detalle Agrometeorológico</span
             >
-            <h3
-              id="tituloModalCurvas"
-              class="text-lg font-extrabold text-white"
-            >
-              📊 Curvas Horarias y Balance Técnico
+            <h3 id="tituloModalCurvas" class="text-lg font-extrabold">
+              Curvas Horarias y Balance Técnico
             </h3>
           </div>
           <button
             type="button"
             onclick="cerrarModalCurvas()"
-            class="asir-subcard hover:text-rose-400 text-slate-300 border text-xs font-bold px-3.5 py-2 rounded-xl transition"
+            class="clima-ficha text-xs font-bold px-3 py-1.5 transition cursor-pointer"
           >
             ✕ Cerrar
           </button>
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div class="asir-subcard rounded-2xl border p-3.5">
-            <p class="text-[10px] text-slate-400 uppercase font-bold">
+          <div class="clima-ficha p-3.5">
+            <p class="text-[11px] font-semibold" style="color: var(--c-muted)">
               Lluvia Acumulada
             </p>
-            <p
-              id="modalValLluvia12h"
-              class="text-base font-black text-cyan-300 mt-1"
-            >
+            <p id="modalValLluvia12h" class="text-base font-extrabold mt-1">
               0.0 mm
             </p>
-            <p id="modalLblLluvia12h" class="text-[10px] text-slate-400 mt-0.5">
+            <p
+              id="modalLblLluvia12h"
+              class="text-[11px] mt-0.5"
+              style="color: var(--c-muted)"
+            >
               Últimas 12 horas
             </p>
           </div>
 
-          <div class="asir-subcard rounded-2xl border p-3.5">
-            <p class="text-[10px] text-slate-400 uppercase font-bold">
+          <div class="clima-ficha p-3.5">
+            <p class="text-[11px] font-semibold" style="color: var(--c-muted)">
               Radiación Solar
             </p>
             <p
               id="modalValRadiacion"
-              class="text-base font-black text-amber-400 mt-1"
+              class="text-base font-extrabold mt-1"
+              style="color: var(--c-alert)"
             >
               -- W/m²
             </p>
-            <p id="modalLblRadiacion" class="text-[10px] text-slate-400 mt-0.5">
+            <p
+              id="modalLblRadiacion"
+              class="text-[11px] mt-0.5"
+              style="color: var(--c-muted)"
+            >
               Lectura actual
             </p>
           </div>
 
-          <div class="asir-subcard rounded-2xl border p-3.5">
-            <p class="text-[10px] text-slate-400 uppercase font-bold">
+          <div class="clima-ficha p-3.5">
+            <p class="text-[11px] font-semibold" style="color: var(--c-muted)">
               Evapotranspiración
             </p>
             <p
               id="modalValEt0"
-              class="text-base font-black text-emerald-300 mt-1"
+              class="text-base font-extrabold mt-1"
+              style="color: var(--c-main)"
             >
               -- mm/día
             </p>
-            <p id="modalLblEt0" class="text-[10px] text-slate-400 mt-0.5">
+            <p
+              id="modalLblEt0"
+              class="text-[11px] mt-0.5"
+              style="color: var(--c-muted)"
+            >
               Demanda de hoy
             </p>
           </div>
 
-          <div class="asir-subcard rounded-2xl border p-3.5">
-            <p class="text-[10px] text-slate-400 uppercase font-bold">
+          <div class="clima-ficha p-3.5">
+            <p class="text-[11px] font-semibold" style="color: var(--c-muted)">
               Velocidad Viento
             </p>
-            <p id="modalValViento" class="text-base font-black text-white mt-1">
+            <p id="modalValViento" class="text-base font-extrabold mt-1">
               -- km/h
             </p>
-            <p id="modalLblViento" class="text-[10px] text-slate-400 mt-0.5">
+            <p
+              id="modalLblViento"
+              class="text-[11px] mt-0.5"
+              style="color: var(--c-muted)"
+            >
               Lectura actual
             </p>
           </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div class="asir-subcard rounded-2xl border p-4 space-y-2">
-            <h4 class="text-xs font-bold text-emerald-300">
-              🌡️ Temperatura Próximas 24h (°C)
-            </h4>
+          <div class="clima-ficha p-4 space-y-2">
+            <h4 class="text-xs font-bold">Temperatura Próximas 24h (°C)</h4>
             <div class="relative h-[200px] w-full">
               <canvas id="chartTemperatura24h"></canvas>
             </div>
           </div>
 
-          <div class="asir-subcard rounded-2xl border p-4 space-y-2">
-            <h4 class="text-xs font-bold text-cyan-300">
-              💧 Lluvia (%) y Nubosidad (%) Próximas 24h
+          <div class="clima-ficha p-4 space-y-2">
+            <h4 class="text-xs font-bold">
+              Lluvia (%) y Nubosidad (%) Próximas 24h
             </h4>
             <div class="relative h-[200px] w-full">
               <canvas id="chartLluvia24h"></canvas>

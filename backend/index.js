@@ -842,11 +842,12 @@ app.delete("/api/parcelas/:id", (req, res) => {
   const { id } = req.params;
 
   const qDelTelemetria = `
-    DELETE FROM datos_telemetria 
-    WHERE id_dispositivo IN (SELECT id FROM dispositivos WHERE parcela_id = ?)
+    DELETE FROM datos_telemetria
+    WHERE parcela_id = ?
+       OR dispositivo_id IN (SELECT id FROM dispositivos WHERE parcela_id = ?)
   `;
 
-  db.query(qDelTelemetria, [id], (errTel) => {
+  db.query(qDelTelemetria, [id, id], (errTel) => {
     if (errTel) {
       console.error("❌ Error limpiando telemetría:", errTel);
       return res
@@ -958,6 +959,74 @@ app.put("/api/parcelas/:id/modo", (req, res) => {
       return res.status(500).json({ error: "Error de BD: " + err.message });
     }
     res.json({ mensaje: "Modo de riego actualizado", id_parcela: id, modo });
+  });
+});
+
+// ==========================================
+// ELIMINAR CAMPO
+// ==========================================
+app.delete("/api/campos/:id", (req, res) => {
+  const { id } = req.params;
+
+  // 1. Borrar telemetría vinculada a dispositivos de ese campo
+  const qDelTelemetria = `
+    DELETE FROM datos_telemetria
+    WHERE dispositivo_id IN (SELECT id FROM dispositivos WHERE campo_id = ?)
+  `;
+
+  db.query(qDelTelemetria, [id], (errTel) => {
+    if (errTel) {
+      console.error("❌ Error limpiando telemetría del campo:", errTel);
+      return res
+        .status(500)
+        .json({ error: "Error al eliminar telemetría asociada al campo." });
+    }
+
+    // 2. Borrar dispositivos vinculados al campo
+    db.query("DELETE FROM dispositivos WHERE campo_id = ?", [id], (errDisp) => {
+      if (errDisp) {
+        console.error("❌ Error eliminando dispositivos del campo:", errDisp);
+        return res
+          .status(500)
+          .json({ error: "Error al eliminar dispositivos del campo." });
+      }
+
+      // 3. Dejar las parcelas del campo como independientes ("sin campo")
+      db.query(
+        "UPDATE parcelas SET id_campo = NULL, campo_general = NULL WHERE id_campo = ?",
+        [id],
+        (errParc) => {
+          if (errParc) {
+            console.error(
+              "❌ Error desvinculando parcelas del campo:",
+              errParc,
+            );
+            return res.status(500).json({
+              error:
+                "Error al desvincular parcelas del campo: " +
+                (errParc.sqlMessage || errParc.message),
+            });
+          }
+
+          // 4. Eliminar el campo
+          db.query("DELETE FROM campos WHERE id = ?", [id], (errCampo) => {
+            if (errCampo) {
+              console.error("❌ Error eliminando campo:", errCampo);
+              return res.status(500).json({
+                error:
+                  "No se pudo eliminar el campo: " +
+                  (errCampo.sqlMessage || errCampo.message),
+              });
+            }
+
+            res.json({
+              ok: true,
+              mensaje: "Campo eliminado correctamente.",
+            });
+          });
+        },
+      );
+    });
   });
 });
 
@@ -2935,6 +3004,46 @@ app.get("/api/noticias-agro", (req, res) => {
       });
     });
   });
+});
+const cacheDeptoServer = new Map();
+
+app.get("/api/clima/departamento-geojson", async (req, res) => {
+  try {
+    const depto = String(req.query.depto || "Lima").trim();
+    const clave = depto.toLowerCase();
+    if (cacheDeptoServer.has(clave)) {
+      return res.json(cacheDeptoServer.get(clave));
+    }
+
+    const url = `https://nominatim.openstreetmap.org/search?format=json&polygon_geojson=1&polygon_threshold=0.0&limit=5&countrycodes=pe&q=${encodeURIComponent(`${depto}, Perú`)}`;
+    const r = await fetch(url, {
+      headers: {
+        "User-Agent": "SistemaAgroClima/1.0 (contacto@local.app)",
+        "Accept-Language": "es",
+      },
+    });
+    const lista = await r.json();
+
+    const candidato = Array.isArray(lista)
+      ? lista.find(
+          (x) =>
+            x.class === "boundary" &&
+            x.geojson &&
+            (x.geojson.type === "Polygon" || x.geojson.type === "MultiPolygon"),
+        ) ||
+        lista.find(
+          (x) =>
+            x.geojson &&
+            (x.geojson.type === "Polygon" || x.geojson.type === "MultiPolygon"),
+        )
+      : null;
+
+    const geojson = candidato ? candidato.geojson : null;
+    if (geojson) cacheDeptoServer.set(clave, geojson);
+    res.json({ geojson });
+  } catch (e) {
+    res.status(500).json({ geojson: null });
+  }
 });
 
 // =========================================================================

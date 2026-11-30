@@ -6,21 +6,52 @@ let objetoClimaActivo = null;
 let chartTemp = null;
 let chartLluvia = null;
 
-// Mapa y capas
+// Mapa principal (parcela) y capas
 let mapaClima = null;
 let capaSateliteClima = null;
 let capaCalleClima = null;
 let esSateliteClima = true;
 let capaCampoYParcelas = null;
-let marcadorPinExplorado = null;
-let capaRadarRainViewer = null;
-let radarActivo = false;
 
 const COORD_FALLBACK_CLIMA = [-12.6581, -76.6321];
 
+function formatearHoraActual() {
+  return new Date().toLocaleTimeString("es-PE", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function actualizarRelojEnVivo() {
+  const lbl = document.getElementById("lblHoraActualizacion");
+  if (lbl) {
+    lbl.innerText = `Hoy ${formatearHoraActual()} hrs`;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
-  inicializarMapaClima();
+  inicializarMapas();
   cargarDatosClima();
+  actualizarRelojEnVivo();
+  setInterval(actualizarRelojEnVivo, 15000);
+
+  const obsTema = new MutationObserver(() => {
+    if (objetoClimaActivo) {
+      renderizarWidgetClima(objetoClimaActivo);
+    }
+    if (parcelasClima.length > 0) {
+      const sel = document.getElementById("selParcelaClima");
+      const val = sel ? sel.value : "";
+      const idResaltado = val.startsWith("PARCELA:") ? val.slice(8) : null;
+      dibujarCamposYParcelasEnMapa(idResaltado);
+    }
+  });
+
+  obsTema.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme", "class"],
+  });
 
   document.addEventListener("click", (e) => {
     const lista = document.getElementById("listaResultadosLugar");
@@ -34,6 +65,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Escape") cerrarModalCurvas();
   });
 });
+
+function colorTokenClima(nombreVar, respaldo) {
+  const host =
+    document.querySelector(".clima-view") || document.documentElement;
+  const val = getComputedStyle(host).getPropertyValue(nombreVar).trim();
+  return val || respaldo;
+}
 
 // =========================================================================
 // 1. PESTAÑAS SEPARADAS (POR HORAS VS 7 DÍAS)
@@ -50,122 +88,68 @@ function cambiarTabPronostico(tab) {
 
   if (tab === "horas") {
     btnHoras.className =
-      "px-4 py-1.5 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition";
+      "px-3.5 py-1.5 rounded-lg text-xs font-bold clima-btn-main transition cursor-pointer";
+    btnHoras.style.color = "";
     btnDias.className =
-      "px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition";
+      "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer";
+    btnDias.style.color = "var(--c-muted)";
     panelHoras.classList.remove("hidden");
     panelDias.classList.add("hidden");
-    if (sub)
+    if (sub) {
       sub.innerText = "Intervalos cada 3 horas para planificación diaria";
+    }
   } else {
     btnDias.className =
-      "px-4 py-1.5 rounded-lg text-xs font-bold bg-cyan-500 text-slate-950 transition";
+      "px-3.5 py-1.5 rounded-lg text-xs font-bold clima-btn-main transition cursor-pointer";
+    btnDias.style.color = "";
     btnHoras.className =
-      "px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition";
+      "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer";
+    btnHoras.style.color = "var(--c-muted)";
     panelDias.classList.remove("hidden");
     panelHoras.classList.add("hidden");
-    if (sub) sub.innerText = "Tendencia semanal de temperatura y precipitación";
+    if (sub) sub.innerText = "Tendencia de los próximos 7 días";
   }
 }
 
 // =========================================================================
-// 2. MAPA DE CAMPO GENERAL, PARCELAS Y RADAR RAINVIEWER
+// 2. MAPA DE PARCELA
 // =========================================================================
 
-function inicializarMapaClima() {
-  const contenedor = document.getElementById("mapaClima");
-  if (!contenedor || typeof L === "undefined") return;
-
-  mapaClima = L.map("mapaClima", {
-    maxZoom: 20,
-  }).setView(COORD_FALLBACK_CLIMA, 14);
-
-  capaSateliteClima = L.tileLayer(
-    "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
-    {
+function inicializarMapas() {
+  const contParcela = document.getElementById("mapaClima");
+  if (contParcela && typeof L !== "undefined") {
+    mapaClima = L.map("mapaClima", {
       maxZoom: 20,
-      attribution: "© Google Satélite",
-    },
-  ).addTo(mapaClima);
+    }).setView(COORD_FALLBACK_CLIMA, 15);
 
-  capaCalleClima = L.tileLayer(
-    "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-    {
-      maxZoom: 19,
-      attribution: "© OpenStreetMap",
-    },
-  );
+    capaSateliteClima = L.tileLayer(
+      "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+      {
+        maxZoom: 20,
+        attribution: "© Google Satélite",
+      },
+    ).addTo(mapaClima);
 
-  capaCampoYParcelas = L.layerGroup().addTo(mapaClima);
+    capaCalleClima = L.tileLayer(
+      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap",
+      },
+    );
 
-  mapaClima.on("click", (e) => {
-    const lat = parseFloat(e.latlng.lat.toFixed(5));
-    const lon = parseFloat(e.latlng.lng.toFixed(5));
-    colocarPinExplorado(lat, lon, "Punto explorado en mapa");
-  });
+    capaCampoYParcelas = L.layerGroup().addTo(mapaClima);
+
+    mapaClima.on("click", (e) => {
+      const lat = parseFloat(e.latlng.lat.toFixed(5));
+      const lon = parseFloat(e.latlng.lng.toFixed(5));
+      colocarPinExplorado(lat, lon, "Punto explorado en mapa");
+    });
+  }
 
   setTimeout(() => {
     if (mapaClima) mapaClima.invalidateSize();
-  }, 250);
-
-  cargarCapaRadarRainViewer();
-}
-
-async function cargarCapaRadarRainViewer() {
-  if (!mapaClima) return;
-  try {
-    const res = await fetch(
-      "https://api.rainviewer.com/public/weather-maps.json",
-    );
-    const data = await res.json();
-    const past = data?.radar?.past || [];
-    if (past.length === 0) return;
-
-    const ultimoFrame = past[past.length - 1];
-    const host = data.host || "https://tilecache.rainviewer.com";
-    const tileUrl = `${host}${ultimoFrame.path}/256/{z}/{x}/{y}/2/1_1.png`;
-
-    if (capaRadarRainViewer) {
-      mapaClima.removeLayer(capaRadarRainViewer);
-    }
-
-    capaRadarRainViewer = L.tileLayer(tileUrl, {
-      maxNativeZoom: 7,
-      maxZoom: 20,
-      opacity: 0.45,
-      zIndex: 25,
-      attribution: "RainViewer",
-    });
-
-    if (radarActivo) {
-      capaRadarRainViewer.addTo(mapaClima);
-    }
-  } catch (e) {}
-}
-
-function alternarRadarLluvia() {
-  const btn = document.getElementById("btnToggleRadar");
-  radarActivo = !radarActivo;
-
-  if (mapaClima && capaRadarRainViewer) {
-    if (radarActivo) {
-      capaRadarRainViewer.addTo(mapaClima);
-    } else {
-      mapaClima.removeLayer(capaRadarRainViewer);
-    }
-  }
-
-  if (btn) {
-    if (radarActivo) {
-      btn.className =
-        "bg-cyan-600/85 hover:bg-cyan-500 text-white border border-cyan-400/50 text-xs px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5";
-      btn.innerHTML = "<span>🌧️</span> Radar: ON";
-    } else {
-      btn.className =
-        "asir-subcard hover:border-cyan-400/50 text-slate-300 text-xs px-3 py-1.5 rounded-xl border font-semibold transition flex items-center gap-1.5";
-      btn.innerHTML = "<span>🌧️</span> Radar: OFF";
-    }
-  }
+  }, 100);
 }
 
 function alternarCapaMapaClima() {
@@ -175,37 +159,19 @@ function alternarCapaMapaClima() {
   if (esSateliteClima) {
     mapaClima.removeLayer(capaSateliteClima);
     capaCalleClima.addTo(mapaClima);
-    if (btn) btn.innerText = "🛰️ Satélite";
+    if (btn) btn.innerText = "Satélite";
     esSateliteClima = false;
   } else {
     mapaClima.removeLayer(capaCalleClima);
     capaSateliteClima.addTo(mapaClima);
-    if (btn) btn.innerText = "🗺️ Calles";
+    if (btn) btn.innerText = "Calles";
     esSateliteClima = true;
   }
 }
 
 function colocarPinExplorado(lat, lon, nombreOrigen) {
   if (mapaClima) {
-    if (!marcadorPinExplorado) {
-      marcadorPinExplorado = L.circleMarker([lat, lon], {
-        radius: 9,
-        color: "#22d3ee",
-        weight: 3,
-        fillColor: "#00E5FF",
-        fillOpacity: 0.45,
-      }).addTo(mapaClima);
-    } else {
-      marcadorPinExplorado.setLatLng([lat, lon]);
-    }
-    marcadorPinExplorado
-      .bindTooltip("📍 Punto explorado", {
-        permanent: true,
-        direction: "top",
-        offset: [0, -8],
-        className: "asir-map-label",
-      })
-      .openTooltip();
+    mapaClima.setView([lat, lon], 16);
   }
 
   const btnLimpiar = document.getElementById("btnLimpiarPin");
@@ -215,13 +181,8 @@ function colocarPinExplorado(lat, lon, nombreOrigen) {
 }
 
 function limpiarPinExplorado() {
-  if (mapaClima && marcadorPinExplorado) {
-    mapaClima.removeLayer(marcadorPinExplorado);
-    marcadorPinExplorado = null;
-  }
   const btnLimpiar = document.getElementById("btnLimpiarPin");
   if (btnLimpiar) btnLimpiar.classList.add("hidden");
-
   irAMiCampo();
 }
 
@@ -229,107 +190,69 @@ function dibujarCamposYParcelasEnMapa(parcelaResaltadaId = null) {
   if (!capaCampoYParcelas || !mapaClima) return;
   capaCampoYParcelas.clearLayers();
 
-  const grupos = {};
+  const colorMain = colorTokenClima("--c-main", "#2cc56a");
+  const colorAlert = colorTokenClima("--c-alert", "#d97706");
+  const colorCritico = "#e11d48";
+
   parcelasClima.forEach((p) => {
-    const nombreCampo = p.campo_general || "Campo Principal";
-    if (!grupos[nombreCampo]) grupos[nombreCampo] = [];
-    grupos[nombreCampo].push(p);
-  });
+    let pol = [];
+    try {
+      pol = p.poligono_json
+        ? typeof p.poligono_json === "string"
+          ? JSON.parse(p.poligono_json)
+          : p.poligono_json
+        : [];
+    } catch (e) {
+      pol = [];
+    }
 
-  Object.entries(grupos).forEach(([nombreCampo, listaParcelas]) => {
-    const puntosCampo = [];
+    const esSeleccionada =
+      parcelaResaltadaId && String(p.id) === String(parcelaResaltadaId);
 
-    listaParcelas.forEach((p) => {
-      let pol = [];
-      try {
-        pol = p.poligono_json
-          ? typeof p.poligono_json === "string"
-            ? JSON.parse(p.poligono_json)
-            : p.poligono_json
-          : [];
-      } catch (e) {}
+    let colorBorde = colorMain;
+    if (p.estado === "CRITICO") {
+      colorBorde = colorCritico;
+    } else if (p.estado === "ATENCION") {
+      colorBorde = colorAlert;
+    }
+    if (esSeleccionada) colorBorde = colorAlert;
 
-      const esSeleccionada =
-        parcelaResaltadaId && String(p.id) === String(parcelaResaltadaId);
+    if (Array.isArray(pol) && pol.length >= 3) {
+      const polyLayer = L.polygon(pol, {
+        color: colorBorde,
+        weight: esSeleccionada ? 2.5 : 1.5,
+        fillColor: colorBorde,
+        fillOpacity: esSeleccionada ? 0.24 : 0.1,
+      }).addTo(capaCampoYParcelas);
 
-      let colorBorde = "#00E5FF";
-      let motivoTxt = "Óptimo";
-      if (p.estado === "CRITICO") {
-        colorBorde = "#f43f5e";
-        motivoTxt = `Déficit (<${p.umbral_humedad}%)`;
-      } else if (p.estado === "ATENCION") {
-        colorBorde = "#00b4cc";
-        motivoTxt = "Atención";
-      }
-      if (esSeleccionada) colorBorde = "#22d3ee";
+      polyLayer.bindTooltip(p.parcela, {
+        permanent: Boolean(esSeleccionada),
+        direction: "center",
+        className: "asir-map-label",
+      });
 
-      const humTxt =
-        p.humedad_suelo !== null && p.humedad_suelo !== undefined
-          ? `${Math.round(p.humedad_suelo)}% hum • ${motivoTxt}`
-          : "Sin sensor";
+      polyLayer.on("click", (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        const btnLimpiar = document.getElementById("btnLimpiarPin");
+        if (btnLimpiar) btnLimpiar.classList.add("hidden");
 
-      if (Array.isArray(pol) && pol.length >= 3) {
-        pol.forEach((pt) => puntosCampo.push(pt));
-
-        const polyLayer = L.polygon(pol, {
-          color: colorBorde,
-          weight: esSeleccionada ? 3 : 2,
-          fillColor: colorBorde,
-          fillOpacity: esSeleccionada ? 0.36 : 0.18,
-        }).addTo(capaCampoYParcelas);
-
-        polyLayer.bindTooltip(`🌱 ${p.parcela} (${humTxt})`, {
-          permanent: Boolean(esSeleccionada),
-          direction: "center",
-          className: "asir-map-label",
-        });
-
-        polyLayer.on("click", (ev) => {
-          L.DomEvent.stopPropagation(ev);
-          if (marcadorPinExplorado) {
-            mapaClima.removeLayer(marcadorPinExplorado);
-            marcadorPinExplorado = null;
-          }
-          const btnLimpiar = document.getElementById("btnLimpiarPin");
-          if (btnLimpiar) btnLimpiar.classList.add("hidden");
-
-          const sel = document.getElementById("selParcelaClima");
-          if (sel) {
-            sel.value = `PARCELA:${p.id}`;
-            cambiarSeleccionClima();
-          }
-        });
-      } else if (p.latitud !== null && p.longitud !== null) {
-        const pt = [parseFloat(p.latitud), parseFloat(p.longitud)];
-        puntosCampo.push(pt);
-        L.circleMarker(pt, {
-          radius: 7,
-          color: colorBorde,
-          fillColor: colorBorde,
-          fillOpacity: 0.6,
-        })
-          .addTo(capaCampoYParcelas)
-          .bindTooltip(`🌱 ${p.parcela} (${humTxt})`, {
-            permanent: Boolean(esSeleccionada),
-            direction: "top",
-            className: "asir-map-label",
-          });
-      }
-    });
-
-    if (puntosCampo.length >= 2) {
-      const boundsCampo = L.latLngBounds(puntosCampo).pad(0.18);
-      L.rectangle(boundsCampo, {
-        color: "#00E5FF",
-        weight: 1.5,
-        dashArray: "6, 6",
-        fillColor: "#00E5FF",
-        fillOpacity: 0.03,
-        interactive: false,
+        const sel = document.getElementById("selParcelaClima");
+        if (sel) {
+          sel.value = `PARCELA:${p.id}`;
+          cambiarSeleccionClima();
+        }
+      });
+    } else if (p.latitud !== null && p.longitud !== null) {
+      const pt = [parseFloat(p.latitud), parseFloat(p.longitud)];
+      L.circleMarker(pt, {
+        radius: 6,
+        color: colorBorde,
+        fillColor: colorBorde,
+        fillOpacity: 0.5,
       })
         .addTo(capaCampoYParcelas)
-        .bindTooltip(`🏡 ${nombreCampo}`, {
-          permanent: !parcelaResaltadaId,
+        .bindTooltip(p.parcela, {
+          permanent: Boolean(esSeleccionada),
           direction: "top",
           className: "asir-map-label",
         });
@@ -358,7 +281,9 @@ function enfocarEnMapa(parcelaId = null, campoNombre = null) {
           ? JSON.parse(p.poligono_json)
           : p.poligono_json
         : [];
-    } catch (e) {}
+    } catch (e) {
+      pol = [];
+    }
 
     if (Array.isArray(pol) && pol.length >= 3) {
       pol.forEach((pt) => puntos.push(pt));
@@ -369,15 +294,11 @@ function enfocarEnMapa(parcelaId = null, campoNombre = null) {
 
   if (puntos.length > 0) {
     const bounds = L.latLngBounds(puntos);
-    mapaClima.fitBounds(bounds, { padding: [45, 45], maxZoom: 17 });
+    mapaClima.fitBounds(bounds, { padding: [36, 36], maxZoom: 17 });
   }
 }
 
 function irAMiCampo() {
-  if (marcadorPinExplorado && mapaClima) {
-    mapaClima.removeLayer(marcadorPinExplorado);
-    marcadorPinExplorado = null;
-  }
   const btnLimpiar = document.getElementById("btnLimpiarPin");
   if (btnLimpiar) btnLimpiar.classList.add("hidden");
 
@@ -434,19 +355,19 @@ async function cargarDatosClima() {
 
     if (parcelasClima.length === 0) {
       select.innerHTML =
-        '<option value="__GPS__">📍 Ubicación GPS / Mapa</option>';
+        '<option value="__GPS__">Ubicación GPS / Mapa</option>';
       usarUbicacionGPS(true);
       return;
     }
 
     let htmlOpciones = "";
     gruposCampos.forEach((g) => {
-      htmlOpciones += `<optgroup label="🏡 ${g.nombre}">`;
-      htmlOpciones += `<option value="CAMPO:${g.nombre}">🏡 Todo ${g.nombre} (${g.parcelas.length} lotes)</option>`;
+      htmlOpciones += `<optgroup label="${g.nombre}">`;
+      htmlOpciones += `<option value="CAMPO:${g.nombre}">Todo ${g.nombre} (${g.parcelas.length} lotes)</option>`;
       g.parcelas.forEach((p) => {
-        htmlOpciones += `<option value="PARCELA:${p.id}">   🌱 ${p.parcela} (${p.cultivo || "Cultivo"})</option>`;
+        htmlOpciones += `<option value="PARCELA:${p.id}">${p.parcela} (${p.cultivo || "Cultivo"})</option>`;
       });
-      htmlOpciones += `</optgroup>`;
+      htmlOpciones += "</optgroup>";
     });
     select.innerHTML = htmlOpciones;
 
@@ -486,13 +407,18 @@ function cambiarSeleccionClima() {
     if (!grupo || grupo.parcelas.length === 0) return;
 
     const pBase = grupo.parcelas[0];
+    const lblPar = document.getElementById("lblEtiquetaParcelaMapa");
+    if (lblPar) {
+      lblPar.innerText = `${nombreCampo} · ${grupo.parcelas.length} lotes`;
+    }
+
     dibujarCamposYParcelasEnMapa(null);
     enfocarEnMapa(null, nombreCampo);
 
     renderizarWidgetClima({
       ...pBase,
-      fuenteBadge: `🏡 ${nombreCampo} (${grupo.parcelas.length} parcelas)`,
-      subtituloCampo: `Lotes: ${grupo.parcelas.map((x) => x.parcela).join(" • ")}`,
+      fuenteBadge: `${nombreCampo} · ${grupo.parcelas.length} lotes`,
+      subtituloCampo: `Lotes: ${grupo.parcelas.map((x) => x.parcela).join(" · ")}`,
     });
     return;
   }
@@ -505,49 +431,62 @@ function cambiarSeleccionClima() {
     if (!parcela) return;
 
     campoGeneralActivo = parcela.campo_general || "Campo Principal";
+    const lblPar = document.getElementById("lblEtiquetaParcelaMapa");
+    if (lblPar) {
+      lblPar.innerText = `${parcela.parcela} (${parcela.cultivo || "Lote"})`;
+    }
+
     dibujarCamposYParcelasEnMapa(parcela.id);
     enfocarEnMapa(parcela.id, null);
 
     renderizarWidgetClima({
       ...parcela,
-      fuenteBadge: `🌱 ${parcela.parcela} • ${campoGeneralActivo}`,
-      subtituloCampo: `Cultivo: ${parcela.cultivo || "General"} • Umbral mínimo: ${parcela.umbral_humedad}%`,
+      fuenteBadge: `${parcela.parcela} · ${campoGeneralActivo}`,
+      subtituloCampo: `Cultivo: ${parcela.cultivo || "General"} · Umbral: ${parcela.umbral_humedad}%`,
     });
   }
 }
 
 function recargarClimaActual() {
-  if (marcadorPinExplorado && objetoClimaActivo?.coordenadas) {
+  const btnLimpiar = document.getElementById("btnLimpiarPin");
+  const pinActivo = btnLimpiar && !btnLimpiar.classList.contains("hidden");
+  if (pinActivo && objetoClimaActivo?.coordenadas) {
     const { lat, lon } = objetoClimaActivo.coordenadas;
     consultarClimaPorCoordenadas(lat, lon, "Punto explorado en mapa");
   } else {
     cargarDatosClima();
   }
-  cargarCapaRadarRainViewer();
 }
 
 function usarUbicacionGPS(silencioso = false) {
   if (!navigator.geolocation) {
-    if (!silencioso) alert("Tu navegador no soporta GPS.");
-    if (parcelasClima.length > 0) irAMiCampo();
+    if (parcelasClima.length > 0) {
+      irAMiCampo();
+    } else {
+      consultarClimaPorCoordenadas(
+        COORD_FALLBACK_CLIMA[0],
+        COORD_FALLBACK_CLIMA[1],
+        "Zona de referencia",
+      );
+    }
     return;
   }
 
   const lblUbi = document.getElementById("lblUbicacionGeografica");
-  if (lblUbi) lblUbi.innerText = "🛰️ Localizando GPS...";
+  if (lblUbi) lblUbi.innerText = "Localizando GPS...";
 
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       const lat = parseFloat(pos.coords.latitude.toFixed(5));
       const lon = parseFloat(pos.coords.longitude.toFixed(5));
-      if (mapaClima) mapaClima.setView([lat, lon], 15);
+      if (mapaClima) mapaClima.setView([lat, lon], 16);
       colocarPinExplorado(lat, lon, "Mi ubicación GPS");
     },
     () => {
-      if (!silencioso) {
-        alert(
-          "No se pudo obtener el GPS. Usa el buscador o haz clic en el mapa.",
-        );
+      const sub = document.getElementById("lblSubtituloCampo");
+      if (!silencioso && sub) {
+        sub.innerText =
+          "GPS no disponible en este equipo · Usa el buscador o clic en el mapa";
       }
       if (parcelasClima.length > 0) {
         irAMiCampo();
@@ -571,15 +510,17 @@ async function consultarClimaPorCoordenadas(lat, lon, nombreOrigen) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Error consultando clima");
 
+    const ubi = data.ubicacion || {};
+
     renderizarWidgetClima({
       id: null,
-      parcela: data.ubicacion?.distrito || nombreOrigen,
+      parcela: ubi.distrito || nombreOrigen,
       umbral_humedad: 35,
-      fuenteBadge: `📍 ${nombreOrigen}`,
+      fuenteBadge: nombreOrigen,
       subtituloCampo:
-        "Punto externo • Pulsa 'Quitar pin' o 'Ir a Mi Campo' para volver",
+        "Punto externo · Usa 'Quitar pin' o 'Ir a Mi Campo' para volver",
       coordenadas: data.coordenadas || { lat, lon },
-      ubicacion: data.ubicacion,
+      ubicacion: ubi,
       clima: data.clima,
       ultimas_12h: data.ultimas_12h || [],
       proximas_24h: data.proximas_24h || [],
@@ -599,7 +540,7 @@ async function buscarLugarClima() {
 
   lista.classList.remove("hidden");
   lista.innerHTML =
-    '<div class="p-2.5 text-xs text-slate-400">Buscando distrito...</div>';
+    '<div class="p-2.5 text-xs" style="color: var(--c-muted)">Buscando ubicación...</div>';
 
   try {
     const res = await fetch(
@@ -609,7 +550,7 @@ async function buscarLugarClima() {
 
     if (!Array.isArray(resultados) || resultados.length === 0) {
       lista.innerHTML =
-        '<div class="p-2.5 text-xs text-slate-500">Sin resultados.</div>';
+        '<div class="p-2.5 text-xs" style="color: var(--c-muted)">Sin resultados.</div>';
       return;
     }
 
@@ -618,27 +559,27 @@ async function buscarLugarClima() {
         (r) => `
         <button
           type="button"
-          onclick="seleccionarLugarBuscado(${r.lat}, ${r.lon}, '${r.nombre.replace(/'/g, "\\'")}')"
-          class="w-full text-left px-3 py-2 hover:bg-slate-900 transition block"
+          onclick="seleccionarLugarBuscado(${r.lat}, ${r.lon}, '${String(r.nombre || "").replace(/'/g, "\\'")}', '${String(r.etiqueta || r.nombre || "").replace(/'/g, "\\'")}')"
+          class="w-full text-left px-3 py-2 hover:opacity-85 transition block cursor-pointer"
         >
-          <div class="text-xs font-bold text-cyan-300">📍 ${r.nombre}</div>
-          <div class="text-[10px] text-slate-400 truncate">${r.etiqueta}</div>
+          <div class="text-xs font-bold" style="color: var(--c-main)">${r.nombre}</div>
+          <div class="text-[11px] truncate" style="color: var(--c-muted)">${r.etiqueta}</div>
         </button>
       `,
       )
       .join("");
   } catch (e) {
     lista.innerHTML =
-      '<div class="p-2.5 text-xs text-rose-400">Error de red.</div>';
+      '<div class="p-2.5 text-xs text-rose-500">Error de red.</div>';
   }
 }
 
-function seleccionarLugarBuscado(lat, lon, nombre) {
+function seleccionarLugarBuscado(lat, lon, nombre, etiqueta = "") {
   const lista = document.getElementById("listaResultadosLugar");
   const input = document.getElementById("txtBuscarLugarClima");
   if (lista) lista.classList.add("hidden");
   if (input) input.value = nombre;
-  if (mapaClima) mapaClima.setView([lat, lon], 14);
+  if (mapaClima) mapaClima.setView([lat, lon], 15);
   colocarPinExplorado(lat, lon, `Búsqueda: ${nombre}`);
 }
 
@@ -670,20 +611,13 @@ function renderizarWidgetClima(datos) {
   const horas = Array.isArray(datos.proximas_24h) ? datos.proximas_24h : [];
   const idxHoy = daily.temperature_2m_max?.length > 1 ? 1 : 0;
 
-  const rawCurrTime = String(current.time || "");
-  const horaEstacion = rawCurrTime.includes("T")
-    ? rawCurrTime.split("T")[1].slice(0, 5)
-    : new Date().toLocaleTimeString("es-PE", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+  const ubicacionTexto =
+    datos.ubicacion?.etiqueta || datos.parcela || "Sector Agrícola";
 
   document.getElementById("badgeFuenteUbicacion").innerText =
-    datos.fuenteBadge || "🏡 Campo Activo";
-  document.getElementById("lblHoraActualizacion").innerText =
-    `Hoy ${horaEstacion} hrs`;
-  document.getElementById("lblUbicacionGeografica").innerText =
-    datos.ubicacion?.etiqueta || datos.parcela || "Sector Agrícola";
+    datos.fuenteBadge || "Campo Activo";
+  actualizarRelojEnVivo();
+  document.getElementById("lblUbicacionGeografica").innerText = ubicacionTexto;
   document.getElementById("lblSubtituloCampo").innerText =
     datos.subtituloCampo || "";
 
@@ -715,7 +649,7 @@ function renderizarWidgetClima(datos) {
   );
   document.getElementById("kpiTempActual").innerText = tempAct;
   document.getElementById("kpiSubTemp").innerText =
-    `Mín ${tMin}° / Máx ${tMax}° • HR ${hrAct}%`;
+    `Mín ${tMin}° / Máx ${tMax}° · HR ${hrAct}%`;
 
   const badge = document.getElementById("badgeDecisionClima");
   const alertaCorta = document.getElementById("txtAlertaHeroCorta");
@@ -723,33 +657,32 @@ function renderizarWidgetClima(datos) {
 
   if (p6.lluviaInminente) {
     badge.className =
-      "inline-block bg-cyan-500/20 text-cyan-300 border border-cyan-400/45 text-[11px] font-bold px-3 py-0.5 rounded-full";
-    badge.innerText = "🌧️ Lluvia prevista";
+      "clima-chip-alert inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full";
+    badge.innerText = "Lluvia prevista";
     alertaCorta.innerText = `${p6.maxProb6h}% prob. en ${p6.horasHastaLluvia}h`;
     consejo.innerText = `Lluvia en camino (${p6.totalMm6h} mm): riego automático en pausa para ahorrar agua.`;
   } else if (micro.garua_detectada || micro.llovio_madrugada) {
     badge.className =
-      "inline-block bg-teal-500/20 text-teal-300 border border-teal-400/45 text-[11px] font-bold px-3 py-0.5 rounded-full";
-    badge.innerText = "🌦️ Garúa / Humedad";
+      "clima-chip-alert inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full";
+    badge.innerText = "Garúa / Humedad";
     alertaCorta.innerText = micro.llovio_madrugada
       ? `Madrugada: ${micro.lluvia_12h_mm} mm`
       : "Llovizna fina / niebla";
     consejo.innerText = `Humedad ambiental alta (${hrAct}% HR): revisa el sensor del suelo antes de añadir riego manual.`;
   } else if (micro.sol_intermitente) {
     badge.className =
-      "inline-block bg-amber-500/20 text-amber-300 border border-amber-400/45 text-[11px] font-bold px-3 py-0.5 rounded-full";
-    badge.innerText = "⛅ Sol intermitente";
+      "clima-chip-alert inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full";
+    badge.innerText = "Sol intermitente";
     alertaCorta.innerText = `Nubosidad ${micro.nubosidad_actual}%`;
     consejo.innerText = `Nubes variables durante el día: el riego automático operará según la humedad real de la raíz.`;
   } else {
     badge.className =
-      "inline-block bg-emerald-500/20 text-emerald-300 border border-emerald-400/45 text-[11px] font-bold px-3 py-0.5 rounded-full";
-    badge.innerText = "● Riego habilitado";
+      "clima-chip-main inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full";
+    badge.innerText = "Riego habilitado";
     alertaCorta.innerText = `Lluvia 6h: ${p6.maxProb6h || 0}%`;
     consejo.innerText = `Sin lluvias próximas: turnos automáticos activos cuando la humedad baje del umbral.`;
   }
 
-  // Pestaña 1: 6 tarjetas horarias amplias a ancho completo (cada 3h)
   const gridH = document.getElementById("gridHorariaWidget");
   if (gridH) {
     const bloquesH = [];
@@ -766,21 +699,22 @@ function renderizarWidgetClima(datos) {
           h.nubosidad,
           h.es_garua,
         );
+        const estiloBorde =
+          idx === 0 ? "border-color: var(--c-main); border-width: 1.5px;" : "";
         return `
-          <div class="asir-subcard rounded-2xl py-4 px-3 border ${idx === 0 ? "border-emerald-400/60" : ""}">
-            <p class="text-xs font-mono ${idx === 0 ? "text-emerald-300 font-bold" : "text-slate-400"}">
+          <div class="clima-ficha py-4 px-3 transition" style="${estiloBorde}">
+            <p class="text-xs font-mono ${idx === 0 ? "font-bold" : ""}" style="color: ${idx === 0 ? "var(--c-main)" : "var(--c-muted)"}">
               ${idx === 0 ? "Ahora (" + h.hora + ")" : h.hora}
             </p>
-            <div class="text-3xl my-2.5">${ico}</div>
-            <p class="text-base font-extrabold text-white">${Math.round(h.temperatura)}°C</p>
-            <p class="text-xs text-cyan-300 font-semibold mt-1">💧 ${Math.round(h.prob_lluvia)}%</p>
+            <div class="text-2xl my-2">${ico}</div>
+            <p class="text-lg font-extrabold">${Math.round(h.temperatura)}°C</p>
+            <p class="text-xs font-semibold mt-1" style="color: var(--c-main)">Lluvia ${Math.round(h.prob_lluvia)}%</p>
           </div>
         `;
       })
       .join("");
   }
 
-  // Pestaña 2: 7 tarjetas horizontales de los próximos 7 días
   const lista7 = document.getElementById("lista7DiasLimpia");
   if (lista7 && Array.isArray(daily.time)) {
     const nombresDias = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
@@ -797,15 +731,17 @@ function renderizarWidgetClima(datos) {
         const probD = Math.round(daily.precipitation_probability_max?.[i] ?? 0);
         const ico =
           probD >= 65 ? "🌧️" : probD >= 30 ? "⛅" : maxD >= 29 ? "☀️" : "🌤️";
+        const estiloBorde =
+          off === 0 ? "border-color: var(--c-main); border-width: 1.5px;" : "";
 
         return `
-          <div class="asir-subcard rounded-2xl py-3.5 px-2.5 border ${off === 0 ? "border-cyan-400/55" : ""}">
-            <p class="text-xs font-bold ${off === 0 ? "text-cyan-300" : "text-slate-200"}">${nom}</p>
-            <div class="text-3xl my-2">${ico}</div>
-            <p class="text-sm font-extrabold text-white">
-              <span class="text-slate-400 font-normal text-xs">${minD}°</span> / ${maxD}°
+          <div class="clima-ficha py-3.5 px-2.5 transition" style="${estiloBorde}">
+            <p class="text-xs font-bold" style="color: ${off === 0 ? "var(--c-main)" : "var(--c-ink)"}">${nom}</p>
+            <div class="text-2xl my-2">${ico}</div>
+            <p class="text-sm font-extrabold">
+              <span class="font-normal text-xs" style="color: var(--c-muted)">${minD}°</span> / ${maxD}°
             </p>
-            <p class="text-xs text-cyan-300 font-semibold mt-1">💧 ${probD}%</p>
+            <p class="text-xs font-semibold mt-1" style="color: var(--c-main)">Lluvia ${probD}%</p>
           </div>
         `;
       })
@@ -815,11 +751,11 @@ function renderizarWidgetClima(datos) {
   const txtSen = document.getElementById("txtResumenSenamhi");
   if (txtSen) {
     if (p6.lluviaInminente) {
-      txtSen.innerHTML = `Aviso de lluvia • <span class="text-cyan-300 font-bold">${p6.maxProb6h}% (${p6.totalMm6h} mm)</span>`;
+      txtSen.innerHTML = `Aviso de lluvia · <span class="font-bold" style="color: var(--c-alert)">${p6.maxProb6h}% (${p6.totalMm6h} mm)</span>`;
     } else if (micro.garua_detectada) {
-      txtSen.innerHTML = `Garúa costera • <span class="text-teal-300 font-bold">Humedad ${hrAct}%</span>`;
+      txtSen.innerHTML = `Garúa costera · <span class="font-bold" style="color: var(--c-main)">Humedad ${hrAct}%</span>`;
     } else {
-      txtSen.innerHTML = `Avisos agrometeorológicos • <span class="text-emerald-300 font-bold">Estable (${tMin}°–${tMax}°C)</span>`;
+      txtSen.innerHTML = `Avisos agrometeorológicos · <span class="font-bold" style="color: var(--c-main)">Estable (${tMin}°–${tMax}°C)</span>`;
     }
   }
 }
@@ -834,22 +770,33 @@ function abrirModalCurvas() {
 
   modal.classList.remove("hidden");
 
+  const claro = document.documentElement.getAttribute("data-theme") === "claro";
+  const colorMain = colorTokenClima("--c-main", claro ? "#1fa855" : "#2cc56a");
+  const colorAlert = colorTokenClima(
+    "--c-alert",
+    claro ? "#d97706" : "#f59e0b",
+  );
+  const colorTexto = colorTokenClima(
+    "--c-muted",
+    claro ? "#3a6b4e" : "#94a3b8",
+  );
+  const gridColor = claro
+    ? "rgba(13, 31, 20, 0.08)"
+    : "rgba(232, 245, 237, 0.12)";
+
   const current = objetoClimaActivo.clima?.current || {};
   const daily = objetoClimaActivo.clima?.daily || {};
   const micro = objetoClimaActivo.microclima || {};
   const ultimas12 = objetoClimaActivo.ultimas_12h || [];
   const idxHoy = daily.temperature_2m_max?.length > 1 ? 1 : 0;
 
-  const rawCurrTime = String(current.time || "");
-  const horaRef = rawCurrTime.includes("T")
-    ? rawCurrTime.split("T")[1].slice(0, 5)
-    : "Actual";
+  const horaRef = formatearHoraActual();
   const fechaHoy = daily.time?.[idxHoy] || "Hoy";
   const horaInicio12h = ultimas12[0]?.hora || "hace 12h";
 
   const titulo = document.getElementById("tituloModalCurvas");
   if (titulo) {
-    titulo.innerText = `📊 Detalle Técnico — ${objetoClimaActivo.ubicacion?.etiqueta || objetoClimaActivo.parcela}`;
+    titulo.innerText = `Detalle Técnico — ${objetoClimaActivo.ubicacion?.etiqueta || objetoClimaActivo.parcela}`;
   }
 
   document.getElementById("modalValLluvia12h").innerText =
@@ -890,9 +837,6 @@ function abrirModalCurvas() {
   if (canvasTemp) {
     if (chartTemp) chartTemp.destroy();
     const ctxT = canvasTemp.getContext("2d");
-    const grad = ctxT.createLinearGradient(0, 0, 0, 200);
-    grad.addColorStop(0, "rgba(0, 229, 255, 0.18)");
-    grad.addColorStop(1, "rgba(0, 229, 255, 0.0)");
 
     chartTemp = new Chart(ctxT, {
       type: "line",
@@ -902,12 +846,12 @@ function abrirModalCurvas() {
           {
             label: "Temperatura (°C)",
             data: temps,
-            borderColor: "#00E5FF",
-            backgroundColor: grad,
-            fill: true,
+            borderColor: colorMain,
+            backgroundColor: "transparent",
+            fill: false,
             tension: 0.35,
-            pointRadius: 3,
-            pointBackgroundColor: "#00E5FF",
+            pointRadius: 2.5,
+            pointBackgroundColor: colorMain,
           },
         ],
       },
@@ -917,12 +861,12 @@ function abrirModalCurvas() {
         plugins: { legend: { display: false } },
         scales: {
           x: {
-            ticks: { color: "#4a6878", maxRotation: 0, maxTicksLimit: 8 },
-            grid: { color: "rgba(148, 163, 184, 0.15)" },
+            ticks: { color: colorTexto, maxRotation: 0, maxTicksLimit: 8 },
+            grid: { color: gridColor },
           },
           y: {
-            ticks: { color: "#00E5FF", callback: (v) => v + "°C" },
-            grid: { color: "rgba(148, 163, 184, 0.15)" },
+            ticks: { color: colorTexto, callback: (v) => v + "°C" },
+            grid: { color: gridColor },
           },
         },
       },
@@ -941,8 +885,8 @@ function abrirModalCurvas() {
             type: "bar",
             label: "Lluvia (%)",
             data: probs,
-            backgroundColor: "rgba(0, 229, 255, 0.55)",
-            borderColor: "#00E5FF",
+            backgroundColor: colorMain,
+            borderColor: colorMain,
             borderWidth: 1,
             borderRadius: 4,
           },
@@ -950,7 +894,7 @@ function abrirModalCurvas() {
             type: "line",
             label: "Nubosidad (%)",
             data: nubes,
-            borderColor: "#4a6878",
+            borderColor: colorAlert,
             borderWidth: 1.5,
             borderDash: [4, 4],
             tension: 0.35,
@@ -962,17 +906,26 @@ function abrirModalCurvas() {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
+        plugins: {
+          legend: {
+            display: true,
+            labels: { color: colorTexto, boxWidth: 10, font: { size: 11 } },
+          },
+        },
         scales: {
           x: {
-            ticks: { color: "#4a6878", maxRotation: 0, maxTicksLimit: 8 },
-            grid: { color: "rgba(148, 163, 184, 0.15)" },
+            ticks: { color: colorTexto, maxRotation: 0, maxTicksLimit: 8 },
+            grid: { color: gridColor },
           },
           y: {
             min: 0,
             max: 100,
-            ticks: { color: "#00E5FF", stepSize: 25, callback: (v) => v + "%" },
-            grid: { color: "rgba(148, 163, 184, 0.15)" },
+            ticks: {
+              color: colorTexto,
+              stepSize: 25,
+              callback: (v) => v + "%",
+            },
+            grid: { color: gridColor },
           },
         },
       },
