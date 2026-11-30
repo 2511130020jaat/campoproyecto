@@ -571,18 +571,19 @@ app.post("/api/parcelas", (req, res) => {
 
           registrarCultivoYDispositivo((id_cultivo) => {
             if (codigo_mac && codigo_mac.trim() !== "") {
+              const codigoLimpio = codigo_mac.trim();
               const queryDisp = `
-                INSERT INTO dispositivos (codigo_mac, id_parcela, id_cultivo, estado) 
-                VALUES (?, ?, ?, 'activo') 
+                INSERT INTO dispositivos (codigo, nombre, parcela_id, usuario_id, estado) 
+                VALUES (?, ?, ?, ?, 'activo') 
                 ON DUPLICATE KEY UPDATE 
-                  id_parcela = VALUES(id_parcela),
-                  id_cultivo = COALESCE(VALUES(id_cultivo), id_cultivo),
+                  parcela_id = VALUES(parcela_id),
+                  usuario_id = COALESCE(VALUES(usuario_id), usuario_id),
                   estado = 'activo'
               `;
 
               db.query(
                 queryDisp,
-                [codigo_mac.trim(), id_parcela, id_cultivo],
+                [codigoLimpio, codigoLimpio, id_parcela, id_usuario],
                 (errDisp) => {
                   if (errDisp) {
                     console.error(
@@ -637,14 +638,14 @@ app.get("/api/parcelas", (req, res) => {
       p.longitud,
       p.poligono_json,
       p.area_m2,
-      COALESCE(MAX(c.nombre), MAX(c2.nombre)) AS cultivo,
-      MAX(d.codigo_mac) AS codigo_mac,
-      GROUP_CONCAT(DISTINCT d.codigo_mac ORDER BY d.id ASC SEPARATOR ',') AS lista_macs
+      MAX(c.nombre) AS cultivo,
+      MAX(d.codigo) AS codigo_mac,
+      GROUP_CONCAT(DISTINCT d.codigo ORDER BY d.id ASC SEPARATOR ',') AS lista_macs
     FROM parcelas p
     LEFT JOIN campos cm ON cm.id = p.id_campo
-    LEFT JOIN cultivos c ON c.id_parcela = p.id
-    LEFT JOIN dispositivos d ON d.id_parcela = p.id
-    LEFT JOIN cultivos c2 ON c2.id = d.id_cultivo
+   LEFT JOIN cultivos c ON c.parcela_id = p.id
+    LEFT JOIN dispositivos d ON d.parcela_id = p.id
+   
     ${filtroSQL}
     GROUP BY p.id, p.id_campo, cm.nombre, p.campo_general, p.nombre, p.umbral_humedad, p.modo_riego, p.latitud, p.longitud, p.poligono_json, p.area_m2
     ORDER BY COALESCE(cm.nombre, p.campo_general) ASC, p.id ASC
@@ -653,7 +654,10 @@ app.get("/api/parcelas", (req, res) => {
   db.query(query, params, (err, resultados) => {
     if (err) {
       console.error("❌ Error al consultar parcelas:", err);
-      return res.status(500).json({ error: "Error al consultar parcelas" });
+      return res.status(500).json({
+        error: "Error al consultar parcelas",
+        detalle: err.sqlMessage || err.message,
+      });
     }
     res.json(resultados);
   });
@@ -781,17 +785,18 @@ app.put("/api/parcelas/:id", (req, res) => {
 
               actualizarCultivo((id_cultivo) => {
                 if (codigo_mac && codigo_mac.trim() !== "") {
+                  const codigoLimpio = codigo_mac.trim();
                   const queryDisp = `
-                    INSERT INTO dispositivos (codigo_mac, id_parcela, id_cultivo, estado)
-                    VALUES (?, ?, ?, 'activo')
+                    INSERT INTO dispositivos (codigo, nombre, parcela_id, usuario_id, estado)
+                    VALUES (?, ?, ?, ?, 'activo')
                     ON DUPLICATE KEY UPDATE
-                      id_parcela = VALUES(id_parcela),
-                      id_cultivo = COALESCE(VALUES(id_cultivo), id_cultivo),
+                      parcela_id = VALUES(parcela_id),
+                      usuario_id = COALESCE(VALUES(usuario_id), usuario_id),
                       estado = 'activo'
                   `;
                   db.query(
                     queryDisp,
-                    [codigo_mac.trim(), id, id_cultivo],
+                    [codigoLimpio, codigoLimpio, id, duenoId],
                     (errDisp) => {
                       if (errDisp) {
                         console.warn(
@@ -829,7 +834,7 @@ app.delete("/api/parcelas/:id", (req, res) => {
 
   const qDelTelemetria = `
     DELETE FROM datos_telemetria 
-    WHERE id_dispositivo IN (SELECT id FROM dispositivos WHERE id_parcela = ?)
+    WHERE id_dispositivo IN (SELECT id FROM dispositivos WHERE parcela_id = ?)
   `;
 
   db.query(qDelTelemetria, [id], (errTel) => {
@@ -841,7 +846,7 @@ app.delete("/api/parcelas/:id", (req, res) => {
     }
 
     db.query(
-      "DELETE FROM dispositivos WHERE id_parcela = ?",
+      "DELETE FROM dispositivos WHERE parcela_id = ?",
       [id],
       (errDisp) => {
         if (errDisp) {
@@ -968,7 +973,7 @@ app.get("/api/dispositivos", (req, res) => {
   const query = `
     SELECT 
       d.id,
-      d.codigo_mac,
+      d.codigo AS codigo_mac,
       d.estado,
       p.id AS id_parcela,
       p.nombre AS parcela,
@@ -1010,9 +1015,9 @@ app.get("/api/dispositivos", (req, res) => {
         WHERE t.id_dispositivo = d.id
       ) AS total_registros
     FROM dispositivos d
-    JOIN parcelas p ON d.id_parcela = p.id
+    JOIN parcelas p ON d.parcela_id = p.id
     LEFT JOIN campos cm ON cm.id = p.id_campo
-    LEFT JOIN cultivos c ON d.id_cultivo = c.id
+    LEFT JOIN cultivos c ON c.parcela_id = p.id
     ${filtroSQL}
     ORDER BY p.id ASC, d.id ASC
   `;
@@ -1760,12 +1765,12 @@ app.get("/api/alertas-agro/:id_usuario", (req, res) => {
       p.longitud,
       p.poligono_json,
       COALESCE(MAX(c.nombre), 'Cultivo General') AS cultivo,
-      MAX(d.codigo_mac) AS codigo_mac,
+      MAX(d.codigo) AS codigo_mac,
       (
         SELECT t.humedad_suelo
         FROM datos_telemetria t
         JOIN dispositivos d2 ON t.id_dispositivo = d2.id
-        WHERE d2.id_parcela = p.id
+        WHERE d2.parcela_id = p.id
         ORDER BY t.fecha_registro DESC
         LIMIT 1
       ) AS ultima_humedad_suelo,
@@ -1773,14 +1778,14 @@ app.get("/api/alertas-agro/:id_usuario", (req, res) => {
         SELECT t.temperatura
         FROM datos_telemetria t
         JOIN dispositivos d2 ON t.id_dispositivo = d2.id
-        WHERE d2.id_parcela = p.id
+        WHERE d2.parcela_id = p.id
         ORDER BY t.fecha_registro DESC
         LIMIT 1
       ) AS ultima_temp_sensor
     FROM parcelas p
     LEFT JOIN campos cm ON cm.id = p.id_campo
-    LEFT JOIN cultivos c ON c.id_parcela = p.id
-    LEFT JOIN dispositivos d ON d.id_parcela = p.id
+    LEFT JOIN cultivos c ON c.parcela_id = p.id
+    LEFT JOIN dispositivos d ON d.parcela_id = p.id
     WHERE p.id_usuario = ?
     GROUP BY p.id, p.id_campo, cm.nombre, p.campo_general, p.nombre, p.umbral_humedad, p.modo_riego, p.latitud, p.longitud, p.poligono_json
     ORDER BY p.id ASC
@@ -1925,8 +1930,8 @@ app.post("/api/telemetria", (req, res) => {
       p.longitud,
       p.area_m2
     FROM dispositivos d
-    LEFT JOIN parcelas p ON d.id_parcela = p.id
-    WHERE d.codigo_mac = ? AND d.estado = 'activo'
+    LEFT JOIN parcelas p ON d.parcela_id = p.id
+    WHERE d.codigo = ? AND d.estado = 'activo'
   `;
 
   db.query(queryBuscar, [codigo_mac], (err, resultados) => {
@@ -2135,7 +2140,7 @@ app.post("/api/telemetria", (req, res) => {
         const qHorario = `
           SELECT pr.dias_semana, TIME_FORMAT(pr.hora_inicio, '%H:%i') AS hora_inicio, pr.duracion_minutos
           FROM programaciones_riego pr
-          JOIN dispositivos d ON d.id_parcela = pr.id_parcela
+          JOIN dispositivos d ON d.parcela_id = pr.id_parcela
           WHERE d.id = ? AND pr.activo = 1
         `;
 
@@ -2205,12 +2210,12 @@ app.get("/api/telemetria", (req, res) => {
   const params = [];
 
   if (parcela_id && parcela_id !== "todas") {
-    condiciones.push("p.id = ?");
-    params.push(parcela_id);
+    condiciones.push("(t.parcela_id = ? OR p.id = ?)");
+    params.push(parcela_id, parcela_id);
   }
 
   if (codigo_mac && codigo_mac !== "todos") {
-    condiciones.push("d.codigo_mac = ?");
+    condiciones.push("d.codigo = ?");
     params.push(codigo_mac);
   }
 
@@ -2222,36 +2227,35 @@ app.get("/api/telemetria", (req, res) => {
         MAX(t.id) AS id,
         ROUND(AVG(t.temperatura), 1) AS temperatura,
         ROUND(AVG(t.humedad_suelo), 1) AS humedad_suelo,
-        ROUND(AVG(t.humedad_aire), 1) AS humedad_aire,
-        FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(t.fecha_registro) / 5) * 5) AS fecha_registro,
+        ROUND(AVG(t.humedad), 1) AS humedad_aire,
+        ROUND(AVG(t.ph), 2) AS ph,
+        FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(t.registrado_en) / 5) * 5) AS fecha_registro,
         CASE 
-          WHEN COUNT(DISTINCT d.codigo_mac) = 1 THEN MAX(d.codigo_mac) 
+          WHEN COUNT(DISTINCT d.codigo) = 1 THEN MAX(d.codigo) 
           ELSE 'RED_PARCELA' 
         END AS codigo_mac,
-        MAX(c.nombre) AS cultivo,
-        MAX(p.id) AS id_parcela,
+        COALESCE(MAX(p.id), MAX(t.parcela_id)) AS id_parcela,
         MAX(p.nombre) AS parcela
     FROM datos_telemetria t
-    JOIN dispositivos d ON t.id_dispositivo = d.id
-    LEFT JOIN cultivos c ON d.id_cultivo = c.id
-    JOIN parcelas p ON d.id_parcela = p.id
+    LEFT JOIN dispositivos d ON t.dispositivo_id = d.id
+    LEFT JOIN parcelas p ON COALESCE(t.parcela_id, d.parcela_id) = p.id
     ${filtroSQL}
-    GROUP BY FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(t.fecha_registro) / 5) * 5)
+    GROUP BY FLOOR(UNIX_TIMESTAMP(t.registrado_en) / 5)
     ORDER BY fecha_registro DESC
     LIMIT 30
   `;
 
   db.query(query, params, (err, resultados) => {
     if (err) {
-      console.error("❌ Error al obtener telemetría:", err);
-      return res
-        .status(500)
-        .json({ error: "Error al consultar la base de datos" });
+      console.error("❌ Error al obtener telemetría:", err.sqlMessage || err);
+      return res.status(500).json({
+        error: "Error al consultar la base de datos",
+        detalle: err.sqlMessage || err.message,
+      });
     }
     res.json(resultados);
   });
 });
-
 // ==========================================
 // DISEÑADOR DE INGENIERÍA 2D Y ORTOFOTO
 // ==========================================
@@ -2259,7 +2263,7 @@ app.get("/api/telemetria", (req, res) => {
 app.get("/api/diseno2d/:id_parcela", (req, res) => {
   const { id_parcela } = req.params;
 
-  const query = "SELECT * FROM disenos_2d WHERE id_parcela = ? LIMIT 1";
+  const query = "SELECT * FROM disenos_2d WHERE parcela_id = ? LIMIT 1";
   db.query(query, [id_parcela], (err, resultados) => {
     if (err) {
       console.error("❌ Error al consultar diseño 2D:", err);
@@ -2271,29 +2275,33 @@ app.get("/api/diseno2d/:id_parcela", (req, res) => {
     }
 
     const fila = resultados[0];
-    let nodos = [];
-    let ortofoto = null;
+    let datos = {};
 
     try {
-      nodos = JSON.parse(fila.nodos_json || "[]");
+      if (fila.datos_json) {
+        datos =
+          typeof fila.datos_json === "string"
+            ? JSON.parse(fila.datos_json)
+            : fila.datos_json;
+      }
     } catch (e) {
-      nodos = [];
+      datos = {};
     }
 
-    try {
-      ortofoto = fila.ortofoto_json ? JSON.parse(fila.ortofoto_json) : null;
-    } catch (e) {
-      ortofoto = null;
-    }
+    const nodos = Array.isArray(datos.nodos) ? datos.nodos : [];
+    const ortofoto = datos.ortofoto || null;
 
     res.json({
       existe: true,
       diseno: {
-        id_parcela: fila.id_parcela,
-        ancho_metros: parseFloat(fila.ancho_metros),
-        alto_metros: parseFloat(fila.alto_metros),
-        costo_metro_pvc: parseFloat(fila.costo_metro_pvc),
-        alcance_mesh_metros: parseFloat(fila.alcance_mesh_metros),
+        id: fila.id,
+        id_parcela: fila.parcela_id,
+        parcela_id: fila.parcela_id,
+        nombre: fila.nombre,
+        ancho_metros: parseFloat(datos.ancho_metros) || 100,
+        alto_metros: parseFloat(datos.alto_metros) || 80,
+        costo_metro_pvc: parseFloat(datos.costo_metro_pvc) || 4.5,
+        alcance_mesh_metros: parseFloat(datos.alcance_mesh_metros) || 50,
         nodos,
         ortofoto,
         actualizado_en: fila.actualizado_en,
@@ -2311,42 +2319,74 @@ app.post("/api/diseno2d/:id_parcela", (req, res) => {
     alcance_mesh_metros,
     nodos,
     ortofoto,
+    usuario_id,
+    campo_id,
+    nombre,
   } = req.body;
 
-  const ancho = parseFloat(ancho_metros) || 100;
-  const alto = parseFloat(alto_metros) || 80;
-  const costo = parseFloat(costo_metro_pvc) || 4.5;
-  const alcance = parseFloat(alcance_mesh_metros) || 50;
-  const nodosStr = JSON.stringify(Array.isArray(nodos) ? nodos : []);
-  const ortofotoStr =
-    ortofoto && ortofoto.imagen ? JSON.stringify(ortofoto) : null;
+  const datosPayload = {
+    ancho_metros: parseFloat(ancho_metros) || 100,
+    alto_metros: parseFloat(alto_metros) || 80,
+    costo_metro_pvc: parseFloat(costo_metro_pvc) || 4.5,
+    alcance_mesh_metros: parseFloat(alcance_mesh_metros) || 50,
+    nodos: Array.isArray(nodos) ? nodos : [],
+    ortofoto: ortofoto && ortofoto.imagen ? ortofoto : null,
+  };
 
-  const query = `
-    INSERT INTO disenos_2d (id_parcela, ancho_metros, alto_metros, costo_metro_pvc, alcance_mesh_metros, nodos_json, ortofoto_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON DUPLICATE KEY UPDATE
-      ancho_metros = VALUES(ancho_metros),
-      alto_metros = VALUES(alto_metros),
-      costo_metro_pvc = VALUES(costo_metro_pvc),
-      alcance_mesh_metros = VALUES(alcance_mesh_metros),
-      nodos_json = VALUES(nodos_json),
-      ortofoto_json = VALUES(ortofoto_json)
-  `;
+  const datosStr = JSON.stringify(datosPayload);
+  const uid = usuario_id || 3;
+  const cid = campo_id || null;
+  const titulo = nombre || `Plano 2D - Parcela ${id_parcela}`;
 
   db.query(
-    query,
-    [id_parcela, ancho, alto, costo, alcance, nodosStr, ortofotoStr],
-    (err) => {
-      if (err) {
-        console.error("❌ Error al guardar diseño 2D:", err);
-        return res
-          .status(500)
-          .json({ error: "No se pudo guardar el plano 2D: " + err.sqlMessage });
+    "SELECT id FROM disenos_2d WHERE parcela_id = ? LIMIT 1",
+    [id_parcela],
+    (errSelect, rows) => {
+      if (errSelect) {
+        console.error("❌ Error al consultar diseño 2D:", errSelect);
+        return res.status(500).json({
+          error: "No se pudo guardar el plano 2D: " + errSelect.sqlMessage,
+        });
       }
-      res.json({
-        ok: true,
-        mensaje: "Plano 2D y ortofoto guardados correctamente.",
-      });
+
+      if (rows && rows.length > 0) {
+        const disenoId = rows[0].id;
+        db.query(
+          "UPDATE disenos_2d SET campo_id = ?, usuario_id = ?, nombre = ?, datos_json = ? WHERE id = ?",
+          [cid, uid, titulo, datosStr, disenoId],
+          (errUpdate) => {
+            if (errUpdate) {
+              console.error("❌ Error al actualizar diseño 2D:", errUpdate);
+              return res.status(500).json({
+                error:
+                  "No se pudo guardar el plano 2D: " + errUpdate.sqlMessage,
+              });
+            }
+            res.json({
+              ok: true,
+              mensaje: "Plano 2D y ortofoto actualizados correctamente.",
+            });
+          },
+        );
+      } else {
+        db.query(
+          "INSERT INTO disenos_2d (campo_id, parcela_id, usuario_id, nombre, datos_json) VALUES (?, ?, ?, ?, ?)",
+          [cid, id_parcela, uid, titulo, datosStr],
+          (errInsert) => {
+            if (errInsert) {
+              console.error("❌ Error al insertar diseño 2D:", errInsert);
+              return res.status(500).json({
+                error:
+                  "No se pudo guardar el plano 2D: " + errInsert.sqlMessage,
+              });
+            }
+            res.json({
+              ok: true,
+              mensaje: "Plano 2D y ortofoto guardados correctamente.",
+            });
+          },
+        );
+      }
     },
   );
 });
@@ -2411,7 +2451,7 @@ function limpiarTextoXml(str) {
     .replace(/>/g, ">")
     .replace(/"/g, '"')
     .replace(/'/g, "'")
-    .replace(/ /g, " ")
+    .replace(/ /g, " ")
     .replace(/<[^>]*>?/g, " ")
     .replace(/href\s*=\s*["'][^"']*["']?/gi, "")
     .replace(/https?:\/\/\S+/g, "")
@@ -2766,7 +2806,7 @@ app.get("/api/reportes/consolidado", (req, res) => {
       p.latitud,
       p.longitud,
       COALESCE(MAX(c.nombre), 'Cultivo General') AS cultivo,
-      COALESCE(MAX(d.codigo_mac), 'Sin vincular') AS codigo_mac,
+      COALESCE(MAX(d.codigo), 'Sin vincular') AS codigo_mac,
       d2.ancho_metros,
       d2.alto_metros,
       d2.costo_metro_pvc,
@@ -2775,8 +2815,8 @@ app.get("/api/reportes/consolidado", (req, res) => {
       d2.actualizado_en AS diseno_actualizado
     FROM parcelas p
     LEFT JOIN campos cm ON cm.id = p.id_campo
-    LEFT JOIN cultivos c ON c.id_parcela = p.id
-    LEFT JOIN dispositivos d ON d.id_parcela = p.id
+    LEFT JOIN cultivos c ON c.parcela_id = p.id
+    LEFT JOIN dispositivos d ON d.parcela_id = p.id
     LEFT JOIN disenos_2d d2 ON d2.id_parcela = p.id
     WHERE p.id_usuario = ? ${filtroParcelaSQL}
     GROUP BY 
@@ -2843,14 +2883,14 @@ app.get("/api/reportes/consolidado", (req, res) => {
         t.humedad_suelo,
         t.humedad_aire,
         t.fecha_registro,
-        d.codigo_mac,
+        d.codigo AS codigo_mac,
         COALESCE(c.nombre, 'Cultivo General') AS cultivo,
         p.id AS id_parcela,
         p.nombre AS parcela
       FROM datos_telemetria t
       JOIN dispositivos d ON t.id_dispositivo = d.id
-      JOIN parcelas p ON d.id_parcela = p.id
-      LEFT JOIN cultivos c ON d.id_cultivo = c.id
+      JOIN parcelas p ON d.parcela_id = p.id
+      LEFT JOIN cultivos c ON c.parcela_id = p.id
       WHERE p.id_usuario = ? ${filtroParcelaSQL} ${filtroFechaTel}
       ORDER BY t.fecha_registro DESC
       LIMIT 500

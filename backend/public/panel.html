@@ -3,21 +3,122 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ASIR - Sensores en Vivo (ESP32)</title>
+    <title>ASIR - Sensores en Vivo y Monitoreo</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>    <link rel="stylesheet" href="/css/asir-theme.css" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="/css/asir-theme.css" />
     <script src="/js/theme.js"></script>
 
     <script src="/js/auth.js"></script>
-    <script src="/js/sidebar.js"></script>    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="/js/sidebar.js"></script>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="/js/panel.js" defer></script>
+
+    <style>
+      /* Sin contornos ni bordes en bloques y tarjetas, en claro y en oscuro */
+      main,
+      main header,
+      main section,
+      main section > div,
+      #gridNodosEsp32 .tarjeta-nodo-panel,
+      #boxResumenNodoActivo {
+        border: none !important;
+        border-width: 0 !important;
+        border-color: transparent !important;
+        outline: none !important;
+        box-shadow: none !important;
+        --tw-ring-shadow: 0 0 #0000 !important;
+        --tw-ring-offset-shadow: 0 0 #0000 !important;
+      }
+
+      #gridNodosEsp32 .tarjeta-nodo-panel,
+      #boxResumenNodoActivo {
+        background-color: #0f172a !important;
+        color: #ffffff !important;
+      }
+
+      #gridNodosEsp32 .tarjeta-nodo-panel h5,
+      #gridNodosEsp32 .tarjeta-nodo-panel span,
+      #gridNodosEsp32 .tarjeta-nodo-panel strong,
+      #boxResumenNodoActivo span,
+      #boxResumenNodoActivo div {
+        color: #ffffff !important;
+      }
+
+      #gridNodosEsp32 .tarjeta-nodo-panel .bloque-amarillo-fijo,
+      .bloque-amarillo-fijo {
+        background-color: #facc15 !important;
+        color: #090d16 !important;
+        border: none !important;
+        outline: none !important;
+      }
+
+      #gridNodosEsp32 .tarjeta-nodo-panel .bloque-amarillo-fijo span {
+        color: #090d16 !important;
+      }
+
+      /* Estilos visuales para selector de variables y tarjetas de gráficas */
+      .selector-variables-clima .opcion-variable-clima {
+        border: 1px solid rgba(148, 163, 184, 0.25) !important;
+        background-color: rgba(15, 23, 42, 0.72) !important;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22) !important;
+        transition:
+          transform 0.15s ease,
+          border-color 0.15s ease,
+          background-color 0.15s ease;
+      }
+
+      .selector-variables-clima .opcion-variable-clima:hover {
+        transform: translateY(-1px);
+        border-color: rgba(248, 250, 252, 0.45) !important;
+      }
+
+      .selector-variables-clima
+        .opcion-variable-clima.is-active[data-var="temperatura"] {
+        border-color: rgba(251, 191, 36, 0.85) !important;
+        background: linear-gradient(
+          90deg,
+          rgba(245, 158, 11, 0.2),
+          rgba(15, 23, 42, 0.85)
+        ) !important;
+      }
+
+      .selector-variables-clima
+        .opcion-variable-clima.is-active[data-var="humedad_aire"] {
+        border-color: rgba(56, 189, 248, 0.85) !important;
+        background: linear-gradient(
+          90deg,
+          rgba(2, 132, 199, 0.22),
+          rgba(15, 23, 42, 0.85)
+        ) !important;
+      }
+
+      .selector-variables-clima
+        .opcion-variable-clima.is-active[data-var="ambos"] {
+        border-color: rgba(52, 211, 153, 0.85) !important;
+        background: linear-gradient(
+          90deg,
+          rgba(16, 185, 129, 0.22),
+          rgba(15, 23, 42, 0.85)
+        ) !important;
+      }
+
+      .tarjeta-grafica-clima {
+        border: 1px solid #e2e8f0 !important;
+        box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.18) !important;
+      }
+    </style>
   </head>
+
   <body class="font-sans flex min-h-screen">
     <div id="sidebar-container"></div>
 
     <main class="flex-grow p-4 md:p-6 space-y-6 min-w-0">
-      <!-- Encabezado y Filtro por Parcela -->
+      <!-- Encabezado y Selector Amarillo de Campo / Parcela -->
       <header
         class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700/80 pb-4"
       >
@@ -27,10 +128,11 @@
           </button>
           <div>
             <h2 class="text-xl font-bold text-sky-400">
-              📡 Sensores en Vivo y Telemetría ESP32
+              📡 Sensores en Vivo — Humedad de Suelo, Válvulas y Clima
             </h2>
             <p class="text-xs text-slate-400">
-              Selecciona una parcela para ver sus sensores instalados, interactuar con ellos y analizar sus curvas
+              Selecciona un campo o parcela, filtra sensores y válvulas, y
+              configura el sensor climático
             </p>
           </div>
         </div>
@@ -43,137 +145,411 @@
             🟢 En vivo (5s)
           </span>
 
-          <select
-            id="selFiltroParcelaPanel"
-            onchange="seleccionarParcelaPanel()"
-            class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-xl px-3.5 py-2 font-semibold focus:outline-none focus:border-sky-500"
+          <!-- Bloque amarillo con letras negras para elegir Campo o Parcela -->
+          <div
+            class="bloque-amarillo-fijo flex items-center gap-2 border-2 rounded-xl px-3 py-1.5 shadow-sm"
           >
-            <option value="">Cargando parcelas...</option>
-          </select>
+            <span
+              class="text-[11px] font-black uppercase tracking-wide text-slate-950"
+            >
+              Campos / Parcelas:
+            </span>
+            <select
+              id="selFiltroParcelaPanel"
+              onchange="seleccionarOpcionJerarquicaPanel()"
+              class="bg-amber-300 hover:bg-amber-200 border border-amber-700 text-slate-950 text-xs rounded-lg px-2.5 py-1 font-extrabold focus:outline-none cursor-pointer"
+            >
+              <option value="">Cargando campos y parcelas...</option>
+            </select>
+          </div>
 
           <button
             type="button"
             onclick="actualizarTelemetriaVivo()"
             title="Forzar lectura ahora"
-            class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition"
+            class="sub-bloque-oscuro-fijo hover:opacity-90 border text-xs font-semibold px-3 py-2 rounded-xl transition cursor-pointer"
           >
             🔄
           </button>
         </div>
       </header>
 
-      <!-- SECCIÓN 1: VISTA INTEGRADA DE LA PARCELA SELECCIONADA Y SUS NODOS ESP32 -->
+      <!-- SECCIÓN 1: PANEL IZQUIERDO OSCURO (CAMPO/PARCELA + SENSORES/VÁLVULAS) + MAPA PRINCIPAL -->
       <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <!-- Columna Izquierda: Información y Lista Interactiva de Sensores del Campo (5 cols) -->
-        <div class="lg:col-span-5 bg-slate-800 border border-slate-700 rounded-xl p-5 flex flex-col justify-between space-y-4">
-          <div>
-            <div class="flex items-center justify-between border-b border-slate-700/80 pb-3">
-              <div>
-                <span id="lblCampoGeneralPanel" class="text-[10px] font-mono uppercase tracking-wider text-sky-400">🏡 Campo General</span>
-                <h3 id="lblTituloParcelaPanel" class="text-base font-bold text-slate-100">Parcela Seleccionada</h3>
+        <!-- Columna Izquierda (5 cols) -->
+        <div
+          class="bloque-oscuro-fijo lg:col-span-5 border rounded-2xl p-4 flex flex-col gap-4 shadow-md"
+        >
+          <div class="border-b border-slate-700 pb-3 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="space-y-0.5">
+                <div class="text-xs font-extrabold text-sky-400">
+                  CAMPO:
+                  <span id="lblCampoGeneralPanel" class="text-white">--</span>
+                </div>
+                <div class="text-sm font-black text-white">
+                  Contexto:
+                  <span id="lblTituloParcelaPanel" class="text-emerald-400"
+                    >--</span
+                  >
+                </div>
+                <p id="lblSubinfoParcela" class="text-[11px] text-slate-300">
+                  Cultivo: General · Umbral suelo: 35%
+                </p>
               </div>
-              <span id="lblConteoNodos" class="text-xs font-mono text-emerald-400 font-bold bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-700">
-                0 nodos
+              <span
+                id="lblConteoNodos"
+                class="sub-bloque-oscuro-fijo text-[11px] font-mono text-emerald-300 font-bold px-2.5 py-1 rounded-lg border shrink-0"
+              >
+                0 sensores · 0 válvulas
               </span>
             </div>
-            <p class="text-xs text-slate-400 mt-2">
-              Haz clic en cualquier nodo de la lista o en el punto correspondiente sobre el mapa para inspeccionar sus mediciones en tiempo real.
-            </p>
-          </div>
 
-          <!-- Lista de placas ESP32 de esta parcela -->
-          <div id="gridNodosEsp32" class="space-y-2.5 max-h-[320px] overflow-y-auto pr-1">
-            <div class="text-center text-xs text-slate-400 py-6">
-              Cargando sensores de la parcela...
+            <!-- Solo botones Sensores y Válvulas (sin desplegable redundante) -->
+            <div class="flex items-center gap-2 pt-1">
+              <div
+                class="sub-bloque-oscuro-fijo inline-flex rounded-xl p-1 border"
+              >
+                <button
+                  type="button"
+                  id="btnFiltroSensores"
+                  onclick="cambiarFiltroTipoElemento('sensores')"
+                  class="px-3 py-1 rounded-lg text-xs font-extrabold bg-emerald-500 text-slate-950 transition cursor-pointer"
+                >
+                  🌱 Sensores
+                </button>
+                <button
+                  type="button"
+                  id="btnFiltroValvulas"
+                  onclick="cambiarFiltroTipoElemento('valvulas')"
+                  class="px-3 py-1 rounded-lg text-xs font-extrabold text-slate-200 hover:text-white transition cursor-pointer"
+                >
+                  💧 Válvulas
+                </button>
+              </div>
             </div>
           </div>
 
-          <!-- Resumen Rápido del Sensor Seleccionado -->
-          <div id="boxResumenNodoActivo" class="bg-slate-900/90 border border-slate-700 rounded-lg p-3 text-xs space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="font-bold text-slate-200" id="lblDetalleNodoMac">Nodo seleccionado</span>
-              <span id="lblDetalleNodoEstado" class="text-[10px] font-bold px-2 py-0.5 rounded-full border">--</span>
+          <!-- Lista filtrada de Sensores o Válvulas -->
+          <div
+            id="gridNodosEsp32"
+            class="space-y-2 max-h-[260px] overflow-y-auto pr-1"
+          >
+            <div class="text-center text-xs text-slate-300 py-4">
+              Cargando elementos...
             </div>
-            <div class="grid grid-cols-3 gap-2 text-center pt-1">
-              <div class="bg-slate-800/80 p-2 rounded border border-slate-700">
-                <span class="text-[10px] text-slate-400 block">Suelo</span>
-                <span id="valDetalleSuelo" class="text-sm font-black text-emerald-400">--%</span>
-              </div>
-              <div class="bg-slate-800/80 p-2 rounded border border-slate-700">
-                <span class="text-[10px] text-slate-400 block">Temp.</span>
-                <span id="valDetalleTemp" class="text-sm font-black text-amber-400">--°C</span>
-              </div>
-              <div class="bg-slate-800/80 p-2 rounded border border-slate-700">
-                <span class="text-[10px] text-slate-400 block">Aire</span>
-                <span id="valDetalleAire" class="text-sm font-black text-sky-400">--%</span>
-              </div>
+          </div>
+
+          <!-- Detalle del elemento seleccionado -->
+          <div
+            id="boxResumenNodoActivo"
+            class="sub-bloque-oscuro-fijo border rounded-xl p-3 text-xs space-y-1.5 mt-auto"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span
+                class="font-bold text-white truncate"
+                id="lblDetalleNodoMac"
+              >
+                Elemento seleccionado
+              </span>
+              <span
+                id="lblDetalleNodoEstado"
+                class="text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0"
+              >
+                --
+              </span>
+            </div>
+            <div
+              class="flex items-center justify-between text-[11px] text-slate-300 pt-0.5"
+            >
+              <span id="lblDetalleRolElemento">Rol: --</span>
+              <span
+                id="valDetalleSuelo"
+                class="font-mono font-bold text-emerald-400"
+              >
+                Suelo: --
+              </span>
             </div>
           </div>
         </div>
 
-        <!-- Columna Derecha: Mapa Satelital de la Parcela con Nodos ESP32 como Puntos Interactivos (7 cols) -->
-        <div class="lg:col-span-7 bg-slate-800 border border-slate-700 rounded-xl overflow-hidden flex flex-col relative min-h-[360px]">
-          <div class="p-3 border-b border-slate-700 flex items-center justify-between bg-slate-900/60">
+        <!-- Columna Derecha: Mapa Principal (7 cols) -->
+        <div
+          class="bloque-oscuro-fijo lg:col-span-7 border rounded-2xl overflow-hidden flex flex-col relative min-h-[420px] shadow-md"
+        >
+          <div
+            class="sub-bloque-oscuro-fijo p-3 border-b flex flex-wrap items-center justify-between gap-2"
+          >
             <div class="flex items-center gap-2">
               <span class="text-sm">🗺️</span>
-              <span class="text-xs font-bold text-slate-200">Ubicación de Nodos en Parcela</span>
+              <span class="text-xs font-bold text-white"
+                >Ubicación de Sensores y Válvulas</span
+              >
             </div>
-            <span class="text-[11px] text-slate-400">Puntos interactivos georreferenciados</span>
+            <span class="text-[11px] text-slate-300">
+              🌱 Sensor de Humedad · 💧 Válvula / Riego
+            </span>
           </div>
 
-          <div class="relative flex-grow w-full h-[340px]">
+          <div class="relative flex-grow w-full min-h-[380px]">
             <div id="mapaPanelSensores" class="w-full h-full z-10"></div>
           </div>
         </div>
       </section>
 
-      <!-- SECCIÓN 2: GRÁFICAS ESTADÍSTICAS DEL NODO SELECCIONADO -->
-      <section class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+      <!-- SECCIÓN 2: ESTACIÓN CLIMÁTICA (TEMP / AIRE), MAPA ARRASTRABLE DE CONTORNO Y CURVAS -->
+      <section
+        class="bloque-oscuro-fijo border rounded-2xl p-5 space-y-5 shadow-md"
+      >
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 pb-3"
+        >
           <div>
             <h3
               id="lblNodoSeleccionadoTitulo"
-              class="text-sm font-bold uppercase tracking-wider text-sky-400 flex items-center gap-2"
+              class="text-sm font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-2"
             >
-              <span>📈</span> Curvas y Telemetría del Sensor
+              <span>🌡️</span> Curvas y Estación Climática (Temperatura y Humedad
+              del Aire)
             </h3>
-            <p class="text-xs text-slate-400">
-              Monitoreo continuo en tiempo real de humedad de sustrato y temperatura ambiental
+            <p class="text-xs text-slate-300">
+              Elige variable de curva, arrastra el nodo amarillo en el mapa de
+              contorno y decide si añadir sensor de temperatura y humedad
             </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <span
+              id="badgeVariableClimaActiva"
+              class="sub-bloque-oscuro-fijo border px-2.5 py-1 rounded-lg text-emerald-300 font-semibold"
+            >
+              Curva: Temperatura
+            </span>
+            <span
+              class="sub-bloque-oscuro-fijo border px-3 py-1 rounded-lg text-amber-300"
+            >
+              Temp: <strong id="valDetalleTemp">--°C</strong>
+            </span>
+            <span
+              class="sub-bloque-oscuro-fijo border px-3 py-1 rounded-lg text-sky-300"
+            >
+              Aire: <strong id="valDetalleAire">--%</strong>
+            </span>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <!-- Gráfica A: Humedad Suelo y Aire -->
-          <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
-            <div class="flex items-center justify-between">
-              <div>
-                <h4 class="text-sm font-bold text-emerald-600 flex items-center gap-1.5">
-                  <span>💧</span> Humedad de Suelo y Ambiente (%)
-                </h4>
-                <p class="text-[11px] text-slate-400">
-                  Lectura radicular frente a humedad relativa
-                </p>
+        <!-- 3 bloques: Controles+Agregar | Mapa cuadrado arrastrable limpio | Bloque amarillo Contexto + Sensor Temp/Hum + Costo -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          <!-- Izquierda (4 cols) -->
+          <div
+            class="sub-bloque-oscuro-fijo lg:col-span-4 border rounded-xl p-4 space-y-3"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span
+                class="text-xs font-bold text-white uppercase tracking-wide"
+              >
+                Variables de Clima y Curva
+              </span>
+              <span class="text-[10px] font-mono text-slate-400">
+                Gráficos
+              </span>
+            </div>
+
+            <div class="space-y-2 text-xs">
+              <label
+                class="bloque-oscuro-fijo flex items-center justify-between gap-2.5 cursor-pointer border rounded-xl px-3 py-2.5 transition hover:border-amber-400/60"
+              >
+                <span class="flex items-center gap-2.5">
+                  <input
+                    type="radio"
+                    name="varClimaCurva"
+                    value="temperatura"
+                    checked
+                    onchange="cambiarVariableClima(this.value)"
+                    class="accent-amber-400"
+                  />
+                  <span class="font-bold text-amber-300">Temperatura</span>
+                </span>
+                <span class="text-[10px] font-mono text-amber-300/80">°C</span>
+              </label>
+
+              <label
+                class="bloque-oscuro-fijo flex items-center justify-between gap-2.5 cursor-pointer border rounded-xl px-3 py-2.5 transition hover:border-sky-400/60"
+              >
+                <span class="flex items-center gap-2.5">
+                  <input
+                    type="radio"
+                    name="varClimaCurva"
+                    value="humedad_aire"
+                    onchange="cambiarVariableClima(this.value)"
+                    class="accent-sky-400"
+                  />
+                  <span class="font-bold text-sky-300">Humedad del aire</span>
+                </span>
+                <span class="text-[10px] font-mono text-sky-300/80">%</span>
+              </label>
+
+              <label
+                class="bloque-oscuro-fijo flex items-center justify-between gap-2.5 cursor-pointer border rounded-xl px-3 py-2.5 transition hover:border-emerald-400/60"
+              >
+                <span class="flex items-center gap-2.5">
+                  <input
+                    type="radio"
+                    name="varClimaCurva"
+                    value="ambos"
+                    onchange="cambiarVariableClima(this.value)"
+                    class="accent-emerald-400"
+                  />
+                  <span class="font-bold text-emerald-300">Ambos</span>
+                </span>
+                <span class="text-[10px] font-mono text-emerald-300/80"
+                  >°C + %</span
+                >
+              </label>
+            </div>
+
+            <button
+              type="button"
+              onclick="agregarEstacionClima()"
+              class="bloque-amarillo-fijo hover:opacity-95 w-full font-black text-xs uppercase tracking-wider py-2.5 px-4 rounded-xl border-2 shadow-sm transition cursor-pointer"
+            >
+              + agregar estación
+            </button>
+
+            <p
+              id="lblEstadoEstacionAgregada"
+              class="text-[11px] text-slate-300 leading-relaxed"
+            >
+              Arrastra el nodo amarillo en el mapa para ubicarlo.
+            </p>
+          </div>
+
+          <!-- Centro (4 cols): Mapa cuadrado limpio (solo margen del terreno y nodo movible) -->
+          <div class="lg:col-span-4 flex flex-col items-center justify-center">
+            <div
+              class="w-full max-w-[260px] aspect-square sub-bloque-oscuro-fijo border-2 rounded-2xl overflow-hidden shadow-inner"
+            >
+              <div id="mapaContornoClima" class="w-full h-full z-10"></div>
+            </div>
+            <span
+              id="lblCoordsNodoClima"
+              class="text-[11px] text-slate-300 mt-2 font-mono"
+            >
+              Margen del terreno · Arrastra el nodo climático
+            </span>
+          </div>
+
+          <!-- Derecha (4 cols): Bloque amarillo con letras negras (Contexto derivado + Sensor Temp/Hum + Costo) -->
+          <div
+            class="bloque-amarillo-fijo lg:col-span-4 border-2 rounded-xl p-4 space-y-3 shadow-sm"
+          >
+            <div class="space-y-1">
+              <span class="block text-xs font-black uppercase text-slate-950">
+                Contexto seleccionado
+              </span>
+              <div
+                id="lblContextoClimaActual"
+                class="w-full bg-amber-300 border border-amber-700 text-slate-950 text-xs font-extrabold rounded-xl px-3 py-2"
+              >
+                Cargando contexto...
               </div>
             </div>
-            <div class="relative h-[220px] w-full">
+
+            <label
+              for="chkIncluirSensorClima"
+              class="flex items-center justify-between gap-2 bg-amber-300 border border-amber-700 text-slate-950 text-xs font-extrabold rounded-xl px-3 py-2 cursor-pointer"
+            >
+              <span>Añadir sensor de temperatura y humedad</span>
+              <input
+                id="chkIncluirSensorClima"
+                type="checkbox"
+                checked
+                onchange="actualizarResumenAlcanceYCosto()"
+                class="h-4 w-4 accent-slate-950 cursor-pointer shrink-0"
+              />
+            </label>
+
+            <div class="space-y-1">
+              <label
+                for="inpCostoEstacionClima"
+                class="block text-xs font-black uppercase text-slate-950"
+              >
+                costo — PRECIO: S/
+              </label>
+              <div class="flex items-center gap-2">
+                <span
+                  class="text-xs font-black text-slate-950 bg-amber-300 border border-amber-700 px-2.5 py-2 rounded-xl shrink-0"
+                >
+                  PRECIO: S/
+                </span>
+                <input
+                  id="inpCostoEstacionClima"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value="180.00"
+                  oninput="actualizarResumenAlcanceYCosto()"
+                  class="w-full bg-amber-200 border border-amber-700 text-slate-950 text-xs font-mono font-black rounded-xl px-3 py-2 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div
+              id="boxResumenClimaAlcance"
+              class="bg-amber-300/90 border border-amber-700 rounded-xl p-3 text-[11px] text-slate-950 space-y-1 font-bold"
+            >
+              <div>Cargando resumen de contexto...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Gráficas -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2">
+          <div
+            class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h4
+                  class="text-sm font-bold text-emerald-700 flex items-center gap-1.5"
+                >
+                  <span>💧</span> Humedad de Suelo y Aire (%)
+                </h4>
+                <p class="text-[11px] text-slate-500">
+                  Lectura radicular frente a humedad relativa del aire
+                </p>
+              </div>
+              <span
+                class="text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md"
+              >
+                0–100%
+              </span>
+            </div>
+            <div class="relative h-[230px] w-full">
               <canvas id="chartSensorHumedad"></canvas>
             </div>
           </div>
 
-          <!-- Gráfica B: Temperatura -->
-          <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
-            <div class="flex items-center justify-between">
+          <div
+            class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3"
+          >
+            <div class="flex items-start justify-between gap-2">
               <div>
-                <h4 class="text-sm font-bold text-amber-600 flex items-center gap-1.5">
-                  <span>🌡️</span> Temperatura en Campo (°C)
+                <h4
+                  class="text-sm font-bold text-amber-700 flex items-center gap-1.5"
+                >
+                  <span>🌡️</span> Temperatura Ambiental / Campo (°C)
                 </h4>
-                <p class="text-[11px] text-slate-400">
-                  Registro térmico del nodo
+                <p class="text-[11px] text-slate-500">
+                  Registro térmico de la estación o sector
                 </p>
               </div>
+              <span
+                class="text-[10px] font-mono font-semibold bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-md"
+              >
+                10–45°C
+              </span>
             </div>
-            <div class="relative h-[220px] w-full">
+            <div class="relative h-[230px] w-full">
               <canvas id="chartSensorTemperatura"></canvas>
             </div>
           </div>
@@ -181,37 +557,53 @@
       </section>
 
       <!-- SECCIÓN 3: TABLA DE PAQUETES RECIBIDOS -->
-      <section class="bg-slate-800 rounded-xl border border-slate-700 overflow-hidden shadow-sm">
-        <div class="p-3.5 border-b border-slate-700 flex flex-wrap items-center justify-between gap-2">
+      <section
+        class="bloque-oscuro-fijo border rounded-2xl overflow-hidden shadow-md"
+      >
+        <div
+          class="sub-bloque-oscuro-fijo p-4 border-b flex flex-wrap items-center justify-between gap-2"
+        >
           <div>
-            <h3 class="text-sm font-bold text-slate-200">
-              🧾 Historial de Transmisiones del Nodo
+            <h3 class="text-sm font-bold text-white">
+              🧾 Historial de Transmisiones Telemétricas
             </h3>
-            <p class="text-[11px] text-slate-400">
-              Paquetes telemétricos recibidos por la plataforma
+            <p class="text-[11px] text-slate-300">
+              Paquetes de suelo y clima recibidos por la plataforma
             </p>
           </div>
-          <span id="lblTotalPaquetes" class="text-xs font-mono text-slate-400">
+          <span
+            id="lblTotalPaquetes"
+            class="text-xs font-mono bg-slate-800/80 text-slate-200 px-2.5 py-1 rounded-lg"
+          >
             0 registros
           </span>
         </div>
 
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs text-slate-300">
-            <thead class="bg-slate-900 text-[11px] text-slate-400 uppercase">
+          <table class="w-full text-left text-xs text-slate-200">
+            <thead
+              class="sub-bloque-oscuro-fijo text-[11px] text-slate-200 uppercase"
+            >
               <tr>
-                <th class="p-3">Hora Registro</th>
-                <th class="p-3">Parcela / Nodo</th>
-                <th class="p-3">Hum. Suelo</th>
-                <th class="p-3">Temperatura</th>
-                <th class="p-3">Hum. Aire</th>
-                <th class="p-3 text-right">Estado Lectura</th>
+                <th class="p-3.5">Hora Registro</th>
+                <th class="p-3.5">Parcela / Nodo</th>
+                <th class="p-3.5">Hum. Suelo</th>
+                <th class="p-3.5">Temperatura</th>
+                <th class="p-3.5">Hum. Aire</th>
+                <th class="p-3.5 text-right">Estado Lectura</th>
               </tr>
             </thead>
-            <tbody id="tablaTelemetriaVivo" class="divide-y divide-slate-700/80">
+            <tbody id="tablaTelemetriaVivo" class="divide-y divide-slate-800">
               <tr>
-                <td colspan="6" class="p-6 text-center text-slate-500">
-                  Esperando paquetes del sensor...
+                <td colspan="6" class="p-8 text-center text-slate-400">
+                  <div class="space-y-1">
+                    <div class="font-semibold text-slate-300">
+                      Esperando paquetes de telemetría...
+                    </div>
+                    <div class="text-[11px] text-slate-400">
+                      Los nuevos registros aparecerán aquí automáticamente.
+                    </div>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -219,5 +611,103 @@
         </div>
       </section>
     </main>
+
+    <!-- Modal de Telemetría al seleccionar un Sensor o Válvula -->
+    <div
+      id="modalTelemetriaNodo"
+      class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-[1px] flex items-center justify-center p-4"
+      onclick="cerrarModalTelemetriaNodo(event)"
+    >
+      <div
+        class="bg-slate-900 text-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl"
+        onclick="event.stopPropagation()"
+      >
+        <div
+          class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3"
+        >
+          <div>
+            <div class="flex items-center gap-2">
+              <span id="modalNodoIcono" class="text-lg">🌱</span>
+              <h3
+                id="modalNodoTitulo"
+                class="text-base font-extrabold text-white"
+              >
+                Elemento
+              </h3>
+            </div>
+            <p id="modalNodoSubtitulo" class="text-xs text-slate-300 mt-0.5">
+              Parcela · Tipo
+            </p>
+          </div>
+          <button
+            type="button"
+            onclick="cerrarModalTelemetriaNodo()"
+            class="text-slate-300 hover:text-white text-lg font-bold px-2 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 text-xs">
+          <div class="bg-slate-800 rounded-xl p-3">
+            <div class="text-[10px] uppercase text-slate-400">
+              Identificador / MAC
+            </div>
+            <div
+              id="modalNodoMac"
+              class="font-mono font-bold text-amber-300 mt-0.5 truncate"
+            >
+              --
+            </div>
+          </div>
+
+          <div class="bg-slate-800 rounded-xl p-3">
+            <div class="text-[10px] uppercase text-slate-400">Estado</div>
+            <div id="modalNodoEstado" class="font-bold text-emerald-300 mt-0.5">
+              --
+            </div>
+          </div>
+
+          <div class="bg-slate-800 rounded-xl p-3">
+            <div class="text-[10px] uppercase text-slate-400">Hum. Suelo</div>
+            <div
+              id="modalNodoSuelo"
+              class="font-mono font-extrabold text-emerald-400 text-sm mt-0.5"
+            >
+              --
+            </div>
+          </div>
+
+          <div class="bg-slate-800 rounded-xl p-3">
+            <div class="text-[10px] uppercase text-slate-400">Temp. / Aire</div>
+            <div
+              id="modalNodoClima"
+              class="font-mono font-bold text-sky-300 text-sm mt-0.5"
+            >
+              --°C · --%
+            </div>
+          </div>
+        </div>
+
+        <div
+          class="bg-slate-800/80 rounded-xl p-3 text-xs flex items-center justify-between gap-2"
+        >
+          <span class="text-slate-300">Última lectura:</span>
+          <span id="modalNodoUltimaLectura" class="font-semibold text-white"
+            >--</span
+          >
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onclick="cerrarModalTelemetriaNodo()"
+            class="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer"
+          >
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </div>
   </body>
 </html>

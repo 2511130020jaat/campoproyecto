@@ -6,6 +6,10 @@ let nodoArrastrado = null;
 let aristasPvc = [];
 let aristasMesh = [];
 
+// Modo de vista dentro de "4. Capas de Optimización": "TODO" | "VALVULAS" | "SENSORES" | "TUBERIAS_PVC"
+let modoPlanoCapa = "TODO";
+let detalleEsquemaIoActual = null;
+
 // Modo de Fondo: "SATELITE" | "ORTOFOTO" | "NINGUNO"
 let modoFondo = "SATELITE";
 let ortofotoConfig = null;
@@ -102,16 +106,167 @@ function obtenerParcelaSeleccionadaObj() {
 
 function escaparHtmlSimple(str) {
   return String(str ?? "")
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, "'");
+    .split("&")
+    .join("&")
+    .split("<")
+    .join("<")
+    .split(">")
+    .join(">")
+    .split('"')
+    .join("'");
 }
 
 function renderizarResultadoFinalParcela(estadoHtml) {
   const cont = document.getElementById("resultadoFinalAsirIo");
   if (!cont) return;
   cont.innerHTML = estadoHtml;
+}
+
+function buscarMontoEnObjeto(obj, profundidad = 0) {
+  if (!obj || typeof obj !== "object" || profundidad > 4) return null;
+
+  const clavesPrioritarias = [
+    "costoEstimado",
+    "costo_estimado",
+    "costoTotal",
+    "costo_total",
+    "presupuestoTotal",
+    "presupuesto_total",
+    "totalPresupuesto",
+    "total_presupuesto",
+    "costoMateriales",
+    "costo_materiales",
+    "precioTotal",
+    "precio_total",
+    "montoTotal",
+    "monto_total",
+    "total",
+  ];
+
+  for (const clave of clavesPrioritarias) {
+    if (Object.prototype.hasOwnProperty.call(obj, clave)) {
+      const val = obj[clave];
+      if (typeof val === "number" && Number.isFinite(val)) {
+        return val;
+      }
+      if (typeof val === "string" && val.trim() !== "") {
+        const limpio = Number(val.replace(/[^\d.-]/g, ""));
+        if (Number.isFinite(limpio)) return limpio;
+      }
+    }
+  }
+
+  for (const [k, v] of Object.entries(obj)) {
+    const claveMinuscula = k.toLowerCase();
+    const pareceCosto =
+      claveMinuscula.includes("costo") ||
+      claveMinuscula.includes("precio") ||
+      claveMinuscula.includes("presupuesto") ||
+      claveMinuscula.includes("monto") ||
+      claveMinuscula.includes("total");
+
+    if (pareceCosto) {
+      if (typeof v === "number" && Number.isFinite(v)) {
+        return v;
+      }
+      if (typeof v === "string" && v.trim() !== "") {
+        const limpio = Number(v.replace(/[^\d.-]/g, ""));
+        if (Number.isFinite(limpio)) return limpio;
+      }
+    }
+  }
+
+  for (const v of Object.values(obj)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const encontrado = buscarMontoEnObjeto(v, profundidad + 1);
+      if (encontrado !== null) return encontrado;
+    }
+  }
+
+  return null;
+}
+
+function extraerCostoEstimadoAsirIo(esquemaResumen, esquemaDetalle) {
+  const desdeDetalle = buscarMontoEnObjeto(esquemaDetalle);
+  if (desdeDetalle !== null) return desdeDetalle;
+
+  const desdeResumen = buscarMontoEnObjeto(esquemaResumen);
+  if (desdeResumen !== null) return desdeResumen;
+
+  return null;
+}
+
+function actualizarSubrectanguloCostoEstimadoIo(
+  esquemaResumen = null,
+  esquemaDetalle = null,
+) {
+  const el = document.getElementById("subrectanguloCostoEstimadoIo");
+  if (!el) return;
+
+  const monto = extraerCostoEstimadoAsirIo(esquemaResumen, esquemaDetalle);
+  if (monto !== null) {
+    el.textContent = `Costo estimado: S/ ${monto.toFixed(2)}`;
+  } else {
+    el.textContent = "Costo estimado: —";
+  }
+}
+
+function construirUrlAsirIo(usuario, parcelaObj, esquemaId = null) {
+  const query = new URLSearchParams();
+  if (esquemaId) query.set("plano", String(esquemaId));
+  if (parcelaObj?.id) query.set("id_parcela", String(parcelaObj.id));
+  if (usuario?.id) {
+    query.set("id_usuario", String(usuario.id));
+    if (usuario.nombre) query.set("usuario_nombre", String(usuario.nombre));
+    if (usuario.correo) query.set("usuario_correo", String(usuario.correo));
+  }
+  if (esquemaId) query.set("vista", "2d");
+  return query.toString()
+    ? `${ASIR_IO_WEB_URL}/?${query.toString()}`
+    : ASIR_IO_WEB_URL;
+}
+
+function actualizarEnlacesAsirIo(usuario, parcelaObj, esquemaId = null) {
+  const urlDestino = construirUrlAsirIo(usuario, parcelaObj, esquemaId);
+  const enlaceEl = document.getElementById("enlaceAbrirAsirIo");
+  const enlaceDetalleEl = document.getElementById("enlaceDetalleCostosAsirIo");
+  if (enlaceEl) enlaceEl.href = urlDestino;
+  if (enlaceDetalleEl) enlaceDetalleEl.href = urlDestino;
+}
+
+function sincronizarEstadoVisualCapaPvc() {
+  const chkPvc = document.getElementById("chkCapaPvc");
+  if (chkPvc) {
+    chkPvc.checked = modoPlanoCapa === "TUBERIAS_PVC";
+  }
+}
+
+function cambiarModoPlanoCapa(nuevoModo) {
+  modoPlanoCapa = ["TODO", "VALVULAS", "SENSORES", "TUBERIAS_PVC"].includes(
+    nuevoModo,
+  )
+    ? nuevoModo
+    : "TODO";
+
+  document.querySelectorAll(".modo-plano-btn").forEach((btn) => {
+    const activo = btn.dataset.modoPlano === modoPlanoCapa;
+    btn.className = activo
+      ? "modo-plano-btn bg-sky-600 text-white py-1.5 px-1 rounded-lg transition text-center shadow"
+      : "modo-plano-btn text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white py-1.5 px-1 rounded-lg transition text-center";
+  });
+
+  sincronizarEstadoVisualCapaPvc();
+  redibujarLienzo();
+}
+
+function alternarVistaSoloTuberiasPvc(marcado) {
+  if (marcado) {
+    cambiarModoPlanoCapa("TUBERIAS_PVC");
+  } else if (modoPlanoCapa === "TUBERIAS_PVC") {
+    cambiarModoPlanoCapa("TODO");
+  } else {
+    redibujarLienzo();
+  }
 }
 
 function cambiarVistaEnAsir(modo) {
@@ -122,24 +277,13 @@ function cambiarVistaEnAsir(modo) {
 
 async function sincronizarResultadoFinalParcelaIo() {
   const estadoEl = document.getElementById("asirIoEstadoUsuario");
-  const enlaceEl = document.getElementById("enlaceAbrirAsirIo");
   const usuario = obtenerUsuarioActivoAsir();
   const parcelaObj = obtenerParcelaSeleccionadaObj();
 
   esquemaFinalParcelaActual = null;
-
-  if (enlaceEl) {
-    const query = new URLSearchParams();
-    if (parcelaObj?.id) query.set("id_parcela", String(parcelaObj.id));
-    if (usuario?.id) {
-      query.set("id_usuario", String(usuario.id));
-      if (usuario.nombre) query.set("usuario_nombre", String(usuario.nombre));
-      if (usuario.correo) query.set("usuario_correo", String(usuario.correo));
-    }
-    enlaceEl.href = query.toString()
-      ? `${ASIR_IO_WEB_URL}/?${query.toString()}`
-      : ASIR_IO_WEB_URL;
-  }
+  detalleEsquemaIoActual = null;
+  actualizarEnlacesAsirIo(usuario, parcelaObj, null);
+  actualizarSubrectanguloCostoEstimadoIo(null, null);
 
   if (!usuario || !usuario.id) {
     if (estadoEl) {
@@ -147,8 +291,9 @@ async function sincronizarResultadoFinalParcelaIo() {
         "Sin sesión activa en ASIR — inicia sesión para enviar parcelas.";
     }
     renderizarResultadoFinalParcela(
-      `<span>Inicia sesión para ver el resultado final de esta parcela en 2D / 3D.</span>`,
+      "<span>Inicia sesión para ver el resultado final de esta parcela en 2D / 3D.</span>",
     );
+    redibujarLienzo();
     return;
   }
 
@@ -160,8 +305,9 @@ async function sincronizarResultadoFinalParcelaIo() {
 
   if (!parcelaObj || !parcelaObj.id) {
     renderizarResultadoFinalParcela(
-      `<span>Selecciona una parcela para ver su resultado final.</span>`,
+      "<span>Selecciona una parcela para ver su resultado final.</span>",
     );
+    redibujarLienzo();
     return;
   }
 
@@ -205,6 +351,7 @@ async function sincronizarResultadoFinalParcelaIo() {
           ${botonesVistaHtml}
         </div>
       `);
+      redibujarLienzo();
       return;
     }
 
@@ -216,23 +363,51 @@ async function sincronizarResultadoFinalParcelaIo() {
           ${botonesVistaHtml}
         </div>
       `);
+      redibujarLienzo();
       return;
     }
 
     const finalPlano = esquemas[0];
     esquemaFinalParcelaActual = finalPlano;
+    actualizarEnlacesAsirIo(usuario, parcelaObj, finalPlano.id);
+    actualizarSubrectanguloCostoEstimadoIo(finalPlano, null);
+
+    try {
+      const detResp = await fetch(
+        `${ASIR_IO_API_URL}/api/esquemas/${encodeURIComponent(finalPlano.id)}?id_usuario=${encodeURIComponent(usuario.id)}`,
+      );
+      const detData = await detResp.json();
+      if (detResp.ok && detData.ok && detData.esquema) {
+        detalleEsquemaIoActual = detData.esquema;
+        console.log("Esquema detalle ASIR IO:", detData.esquema);
+        actualizarSubrectanguloCostoEstimadoIo(
+          finalPlano,
+          detalleEsquemaIoActual,
+        );
+      }
+    } catch {
+      detalleEsquemaIoActual = null;
+    }
+
     const nombreSeguro = escaparHtmlSimple(finalPlano.nombre || finalPlano.id);
+    const totalElementosIo = Array.isArray(detalleEsquemaIoActual?.elementos)
+      ? detalleEsquemaIoActual.elementos.length
+      : 0;
+    const extraInfo =
+      totalElementosIo > 0 ? ` (${totalElementosIo} elementos)` : "";
 
     renderizarResultadoFinalParcela(`
       <div class="flex items-center justify-between gap-2">
-        <span class="font-semibold truncate">Resultado final: ${nombreSeguro}</span>
+        <span class="font-semibold truncate">Resultado final: ${nombreSeguro}${extraInfo}</span>
         ${botonesVistaHtml}
       </div>
     `);
+    redibujarLienzo();
   } catch {
     renderizarResultadoFinalParcela(
-      `<span>ASIR IO (puerto 5000) no disponible.</span>`,
+      "<span>ASIR IO (puerto 5000) no disponible.</span>",
     );
+    redibujarLienzo();
   }
 }
 
@@ -413,20 +588,8 @@ async function enviarParcelaSeleccionadaAAsirIo() {
 
     await sincronizarResultadoFinalParcelaIo();
 
-    const params = new URLSearchParams({
-      plano: String(data.id),
-      id_parcela: String(parcelaObj.id),
-      id_usuario: String(usuario.id),
-      vista: "2d",
-    });
-    if (usuario.nombre) params.set("usuario_nombre", String(usuario.nombre));
-    if (usuario.correo) params.set("usuario_correo", String(usuario.correo));
-
-    window.open(
-      `${ASIR_IO_WEB_URL}/?${params.toString()}`,
-      "_blank",
-      "noopener,noreferrer",
-    );
+    const urlAbrir = construirUrlAsirIo(usuario, parcelaObj, data.id);
+    window.open(urlAbrir, "_blank", "noopener,noreferrer");
   } catch {
     alert(
       "⚠️ No se pudo conectar con ASIR IO (puerto 5000). Verifica que el servidor esté encendido.",
@@ -1304,7 +1467,10 @@ function recalcularYRedibujar() {
       "⚠️ " + enlacesFueraRango + " enlace(s) fuera de alcance";
   } else {
     lblMesh.className = "text-[11px] text-emerald-400 mt-0.5";
-    lblMesh.innerText = "Cobertura inalámbrica óptima";
+    lblMesh.innerText =
+      aristasMesh.length > 0
+        ? "Cobertura inalámbrica óptima"
+        : "Sin enlaces mesh activos";
   }
 
   const cBombas = nodosPlano.filter((n) => n.tipo === "BOMBA").length;
@@ -1430,40 +1596,36 @@ function dibujarVista3DEnAsir(
     ctx.restore();
   }
 
-  if (document.getElementById("chkCapaPvc")?.checked) {
-    aristasPvc.forEach((arista) => {
-      const p1 = proyectar3D(arista.origen.x, arista.origen.y, 0.15);
-      const p2 = proyectar3D(arista.destino.x, arista.destino.y, 0.15);
-      ctx.save();
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.stroke();
-      ctx.restore();
-    });
-  }
+  aristasPvc.forEach((arista) => {
+    const p1 = proyectar3D(arista.origen.x, arista.origen.y, 0.15);
+    const p2 = proyectar3D(arista.destino.x, arista.destino.y, 0.15);
+    ctx.save();
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.stroke();
+    ctx.restore();
+  });
 
-  if (document.getElementById("chkCapaMesh")?.checked) {
-    aristasMesh.forEach((arista) => {
-      const alt1 = arista.origen.tipo === "REPETIDOR" ? 2.4 : 1.4;
-      const alt2 = arista.destino.tipo === "REPETIDOR" ? 2.4 : 1.4;
-      const p1 = proyectar3D(arista.origen.x, arista.origen.y, alt1);
-      const p2 = proyectar3D(arista.destino.x, arista.destino.y, alt2);
-      const fueraRango = arista.distancia > alcanceMaxMesh;
+  aristasMesh.forEach((arista) => {
+    const alt1 = arista.origen.tipo === "REPETIDOR" ? 2.4 : 1.4;
+    const alt2 = arista.destino.tipo === "REPETIDOR" ? 2.4 : 1.4;
+    const p1 = proyectar3D(arista.origen.x, arista.origen.y, alt1);
+    const p2 = proyectar3D(arista.destino.x, arista.destino.y, alt2);
+    const fueraRango = arista.distancia > alcanceMaxMesh;
 
-      ctx.save();
-      ctx.setLineDash([6, 6]);
-      ctx.strokeStyle = fueraRango ? "#f43f5e" : "#a7f3d0";
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.stroke();
-      ctx.restore();
-    });
-  }
+    ctx.save();
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = fueraRango ? "#f43f5e" : "#a7f3d0";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.stroke();
+    ctx.restore();
+  });
 
   const radio3d = Math.max(
     4,
@@ -1515,7 +1677,6 @@ function dibujarVista3DEnAsir(
   ctx.fillText("3D — Arrastra para girar", W - 104, ALTO_REGLA_SUP + 22);
   ctx.restore();
 }
-
 function redibujarLienzo() {
   ajustarResolucionCanvas();
   const canvas = document.getElementById("canvasDiseno2d");
@@ -1530,6 +1691,9 @@ function redibujarLienzo() {
     parseFloat(document.getElementById("inpAltoMetros").value) || 80;
   const alcanceMaxMesh =
     parseFloat(document.getElementById("inpAlcanceMesh").value) || 50;
+  const ocultarEtiquetas = Boolean(
+    document.getElementById("chkOcultarEtiquetas")?.checked,
+  );
 
   const pxPorMetro = escalaBasePxPorMetro * zoomCanvas;
   const aPantallaX = (xM) => xM * pxPorMetro + panCanvasX;
@@ -1539,6 +1703,28 @@ function redibujarLienzo() {
   ctx.fillRect(0, 0, W, H);
 
   let hayImagenActiva = false;
+  let boundsContorno = null;
+
+  if (contornoMetros.length >= 3) {
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
+    contornoMetros.forEach((pt) => {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+    });
+    boundsContorno = {
+      minX,
+      maxX,
+      minY,
+      maxY,
+      ancho: Math.max(1, maxX - minX),
+      alto: Math.max(1, maxY - minY),
+    };
+  }
 
   if (modoFondo === "ORTOFOTO" && ortofotoConfig && ortofotoImgObj) {
     hayImagenActiva = true;
@@ -1549,20 +1735,10 @@ function redibujarLienzo() {
     let centroM_Y = altoMetros / 2;
     let refAnchoM = anchoMetros;
 
-    if (contornoMetros.length >= 3) {
-      let minX = Infinity,
-        maxX = -Infinity,
-        minY = Infinity,
-        maxY = -Infinity;
-      contornoMetros.forEach((pt) => {
-        if (pt.x < minX) minX = pt.x;
-        if (pt.x > maxX) maxX = pt.x;
-        if (pt.y < minY) minY = pt.y;
-        if (pt.y > maxY) maxY = pt.y;
-      });
-      centroM_X = (minX + maxX) / 2;
-      centroM_Y = (minY + maxY) / 2;
-      refAnchoM = Math.max(maxX - minX, maxY - minY);
+    if (boundsContorno) {
+      centroM_X = (boundsContorno.minX + boundsContorno.maxX) / 2;
+      centroM_Y = (boundsContorno.minY + boundsContorno.maxY) / 2;
+      refAnchoM = Math.max(boundsContorno.ancho, boundsContorno.alto);
     }
 
     const cx = aPantallaX(centroM_X + ortofotoConfig.offsetX);
@@ -1638,6 +1814,11 @@ function redibujarLienzo() {
   ctx.lineTo(W, aPantallaY(0));
   ctx.stroke();
 
+  const elementosIo = Array.isArray(detalleEsquemaIoActual?.elementos)
+    ? detalleEsquemaIoActual.elementos
+    : [];
+  const tieneEsquemaIo = elementosIo.length > 0;
+
   if (modoVistaEnAsir === "3d") {
     dibujarVista3DEnAsir(
       ctx,
@@ -1674,15 +1855,17 @@ function redibujarLienzo() {
         const p2 = contornoMetros[(i + 1) % contornoMetros.length];
         const distLado = Math.hypot(p2.x - p1.x, p2.y - p1.y);
 
-        const mx = (aPantallaX(p1.x) + aPantallaX(p2.x)) / 2;
-        const my = (aPantallaY(p1.y) + aPantallaY(p2.y)) / 2;
+        if (!ocultarEtiquetas) {
+          const mx = (aPantallaX(p1.x) + aPantallaX(p2.x)) / 2;
+          const my = (aPantallaY(p1.y) + aPantallaY(p2.y)) / 2;
 
-        ctx.fillStyle = "rgba(2, 6, 23, 0.85)";
-        ctx.fillRect(mx - 23, my - 8, 46, 15);
-        ctx.fillStyle = "#34d399";
-        ctx.font = "bold 10px monospace";
-        ctx.textAlign = "center";
-        ctx.fillText(distLado.toFixed(1) + "m", mx, my + 3);
+          ctx.fillStyle = "rgba(2, 6, 23, 0.85)";
+          ctx.fillRect(mx - 23, my - 8, 46, 15);
+          ctx.fillStyle = "#34d399";
+          ctx.font = "bold 10px monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(distLado.toFixed(1) + "m", mx, my + 3);
+        }
 
         ctx.beginPath();
         ctx.arc(aPantallaX(p1.x), aPantallaY(p1.y), 4, 0, Math.PI * 2);
@@ -1692,62 +1875,76 @@ function redibujarLienzo() {
       ctx.restore();
     }
 
-    if (document.getElementById("chkCapaPvc").checked) {
-      aristasPvc.forEach((arista) => {
-        const x1 = aPantallaX(arista.origen.x);
-        const y1 = aPantallaY(arista.origen.y);
-        const x2 = aPantallaX(arista.destino.x);
-        const y2 = aPantallaY(arista.destino.y);
+    if (!tieneEsquemaIo) {
+      const mostrarPvc =
+        modoPlanoCapa === "TODO" ||
+        modoPlanoCapa === "VALVULAS" ||
+        modoPlanoCapa === "TUBERIAS_PVC";
 
-        ctx.save();
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
+      if (mostrarPvc) {
+        aristasPvc.forEach((arista) => {
+          const x1 = aPantallaX(arista.origen.x);
+          const y1 = aPantallaY(arista.origen.y);
+          const x2 = aPantallaX(arista.destino.x);
+          const y2 = aPantallaY(arista.destino.y);
 
-        const mx = (x1 + x2) / 2;
-        const my = (y1 + y2) / 2;
-        ctx.fillStyle = "#0f172a";
-        ctx.fillRect(mx - 22, my - 9, 44, 16);
-        ctx.fillStyle = "#7dd3fc";
-        ctx.font = "bold 10px monospace";
-        ctx.textAlign = "center";
-        ctx.fillText(arista.distancia.toFixed(1) + "m", mx, my + 3);
-        ctx.restore();
-      });
-    }
+          ctx.save();
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
 
-    if (document.getElementById("chkCapaMesh").checked) {
-      aristasMesh.forEach((arista) => {
-        const x1 = aPantallaX(arista.origen.x);
-        const y1 = aPantallaY(arista.origen.y);
-        const x2 = aPantallaX(arista.destino.x);
-        const y2 = aPantallaY(arista.destino.y);
-        const fueraRango = arista.distancia > alcanceMaxMesh;
+          if (!ocultarEtiquetas) {
+            const mx = (x1 + x2) / 2;
+            const my = (y1 + y2) / 2;
+            ctx.fillStyle = "#0f172a";
+            ctx.fillRect(mx - 22, my - 9, 44, 16);
+            ctx.fillStyle = "#7dd3fc";
+            ctx.font = "bold 10px monospace";
+            ctx.textAlign = "center";
+            ctx.fillText(arista.distancia.toFixed(1) + "m", mx, my + 3);
+          }
+          ctx.restore();
+        });
+      }
 
-        ctx.save();
-        ctx.setLineDash([6, 6]);
-        ctx.strokeStyle = fueraRango ? "#f43f5e" : "#a7f3d0";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
+      const mostrarMesh =
+        modoPlanoCapa === "TODO" || modoPlanoCapa === "SENSORES";
 
-        const mx = (x1 + x2) / 2;
-        const my = (y1 + y2) / 2 + 13;
-        ctx.fillStyle = fueraRango ? "#f43f5e" : "#6ee7b7";
-        ctx.font = "10px monospace";
-        ctx.textAlign = "center";
-        ctx.fillText(
-          (fueraRango ? "⚠️ " : "") + arista.distancia.toFixed(0) + "m",
-          mx,
-          my,
-        );
-        ctx.restore();
-      });
+      if (mostrarMesh) {
+        aristasMesh.forEach((arista) => {
+          const x1 = aPantallaX(arista.origen.x);
+          const y1 = aPantallaY(arista.origen.y);
+          const x2 = aPantallaX(arista.destino.x);
+          const y2 = aPantallaY(arista.destino.y);
+          const fueraRango = arista.distancia > alcanceMaxMesh;
+
+          ctx.save();
+          ctx.setLineDash([6, 6]);
+          ctx.strokeStyle = fueraRango ? "#f43f5e" : "#a7f3d0";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+
+          if (!ocultarEtiquetas) {
+            const mx = (x1 + x2) / 2;
+            const my = (y1 + y2) / 2 + 13;
+            ctx.fillStyle = fueraRango ? "#f43f5e" : "#6ee7b7";
+            ctx.font = "10px monospace";
+            ctx.textAlign = "center";
+            ctx.fillText(
+              (fueraRango ? "⚠️ " : "") + arista.distancia.toFixed(0) + "m",
+              mx,
+              my,
+            );
+          }
+          ctx.restore();
+        });
+      }
     }
 
     const factorEscalaVisual = Math.max(
@@ -1764,37 +1961,221 @@ function redibujarLienzo() {
       Math.min(9, Math.round(8 * factorEscalaVisual)),
     );
 
-    nodosPlano.forEach((nodo) => {
-      const sx = aPantallaX(nodo.x);
-      const sy = aPantallaY(nodo.y);
-      const estilo = ESTILOS_NODO[nodo.tipo] || ESTILOS_NODO.VALVULA;
+    let ioCenterX_M = null;
+    let ioCenterY_M = null;
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(sx, sy, radio, 0, Math.PI * 2);
-      ctx.fillStyle = estilo.color;
-      ctx.fill();
-      ctx.lineWidth = Math.max(1.2, radio * 0.16);
-      ctx.strokeStyle = estilo.borde;
-      ctx.stroke();
+    if (tieneEsquemaIo && boundsContorno) {
+      let ioMinX = Infinity,
+        ioMaxX = -Infinity,
+        ioMinY = Infinity,
+        ioMaxY = -Infinity;
 
-      ctx.font = `${tamIcono}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(estilo.icono, sx, sy + 0.5);
+      elementosIo.forEach((el) => {
+        if (typeof el.x === "number" && typeof el.y === "number") {
+          if (el.x < ioMinX) ioMinX = el.x;
+          if (el.x > ioMaxX) ioMaxX = el.x;
+          if (el.y < ioMinY) ioMinY = el.y;
+          if (el.y > ioMaxY) ioMaxY = el.y;
+        }
+        if (Array.isArray(el.puntos) && el.puntos.length >= 2) {
+          for (let i = 0; i < el.puntos.length; i += 2) {
+            const px = el.puntos[i];
+            const py = el.puntos[i + 1];
+            if (typeof px === "number" && typeof py === "number") {
+              if (px < ioMinX) ioMinX = px;
+              if (px > ioMaxX) ioMaxX = px;
+              if (py < ioMinY) ioMinY = py;
+              if (py > ioMaxY) ioMaxY = py;
+            }
+          }
+        }
+      });
 
-      if (zoomCanvas >= 1.15) {
-        const textoEtiqueta =
-          zoomCanvas >= 1.7
-            ? `${nodo.etiqueta} (${nodo.x},${nodo.y})`
-            : nodo.etiqueta;
-
-        ctx.fillStyle = "#f8fafc";
-        ctx.font = `bold ${tamFuente}px sans-serif`;
-        ctx.fillText(textoEtiqueta, sx, sy + radio + tamFuente + 2);
+      if (Number.isFinite(ioMinX) && Number.isFinite(ioMinY)) {
+        ioCenterX_M = (ioMinX + ioMaxX) / 2 / 20;
+        ioCenterY_M = (ioMinY + ioMaxY) / 2 / 20;
       }
-      ctx.restore();
+    }
+
+    const contornoCenterX_M = boundsContorno
+      ? (boundsContorno.minX + boundsContorno.maxX) / 2
+      : 0;
+    const contornoCenterY_M = boundsContorno
+      ? (boundsContorno.minY + boundsContorno.maxY) / 2
+      : 0;
+
+    const ajusteExtraX = 0;
+    const ajusteExtraY = 0;
+
+    const offsetIoXMetros =
+      ioCenterX_M !== null
+        ? contornoCenterX_M - ioCenterX_M + ajusteExtraX
+        : ajusteExtraX;
+    const offsetIoYMetros =
+      ioCenterY_M !== null
+        ? contornoCenterY_M - ioCenterY_M + ajusteExtraY
+        : ajusteExtraY;
+
+    const ioAMetrosX = (valPx) => valPx / 20 + offsetIoXMetros;
+    const ioAMetrosY = (valPx) => valPx / 20 + offsetIoYMetros;
+
+    elementosIo.forEach((el) => {
+      const tipo = String(el.tipo || "").toLowerCase();
+      const esTuberia =
+        tipo === "tuberia" || tipo === "tubería" || tipo === "tubo";
+
+      if (esTuberia && Array.isArray(el.puntos) && el.puntos.length >= 4) {
+        if (
+          modoPlanoCapa === "TODO" ||
+          modoPlanoCapa === "TUBERIAS_PVC" ||
+          modoPlanoCapa === "VALVULAS"
+        ) {
+          ctx.save();
+          ctx.strokeStyle =
+            tipo === "tuberia" || tipo === "tubería" ? "#38bdf8" : "#34d399";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          for (let i = 0; i < el.puntos.length; i += 2) {
+            const sx = aPantallaX(ioAMetrosX(el.puntos[i]));
+            const sy = aPantallaY(ioAMetrosY(el.puntos[i + 1]));
+            if (i === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+        return;
+      }
+
+      if (modoPlanoCapa === "TUBERIAS_PVC") return;
+
+      const esValvulaOHidraulico =
+        tipo === "valvula" ||
+        tipo === "válvula" ||
+        tipo === "bomba" ||
+        tipo === "aspersor";
+      const esSensorIoT =
+        tipo === "sensor" || tipo === "esp32" || tipo === "repetidor";
+
+      if (modoPlanoCapa === "VALVULAS" && !esValvulaOHidraulico) return;
+      if (modoPlanoCapa === "SENSORES" && !esSensorIoT) return;
+
+      if (
+        tipo === "aspersor" &&
+        typeof el.x === "number" &&
+        typeof el.y === "number"
+      ) {
+        const sx = aPantallaX(ioAMetrosX(el.x));
+        const sy = aPantallaY(ioAMetrosY(el.y));
+        const radioCoberturaPx = Math.max(
+          3,
+          (Number(el.radioM) || 5) * pxPorMetro,
+        );
+
+        ctx.save();
+        if (modoPlanoCapa === "TODO") {
+          ctx.beginPath();
+          ctx.arc(sx, sy, radioCoberturaPx, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(sx, sy, Math.max(3.5, radio * 0.65), 0, Math.PI * 2);
+        ctx.fillStyle = "#0ea5e9";
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (
+        (tipo === "sensor" ||
+          tipo === "esp32" ||
+          tipo === "repetidor" ||
+          tipo === "bomba" ||
+          tipo === "valvula" ||
+          tipo === "válvula") &&
+        typeof el.x === "number" &&
+        typeof el.y === "number"
+      ) {
+        const sx = aPantallaX(ioAMetrosX(el.x));
+        const sy = aPantallaY(ioAMetrosY(el.y));
+
+        let colorFill = "#f59e0b";
+        if (tipo === "esp32" || tipo === "repetidor") colorFill = "#a855f7";
+        else if (tipo === "bomba") colorFill = "#10b981";
+        else if (tipo === "valvula" || tipo === "válvula")
+          colorFill = "#f97316";
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sx, sy, Math.max(4.5, radio * 0.8), 0, Math.PI * 2);
+        ctx.fillStyle = colorFill;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#f8fafc";
+        ctx.stroke();
+
+        if (!ocultarEtiquetas && (el.nombre || el.etiqueta || el.label)) {
+          const texto = String(el.nombre || el.etiqueta || el.label);
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = `bold ${tamFuente}px sans-serif`;
+          ctx.textAlign = "center";
+          ctx.fillText(texto, sx, sy - radio - 4);
+        }
+        ctx.restore();
+      }
     });
+
+    if (!tieneEsquemaIo) {
+      const nodosVisibles = nodosPlano.filter((nodo) => {
+        if (modoPlanoCapa === "TUBERIAS_PVC") return false;
+        if (modoPlanoCapa === "VALVULAS") {
+          return nodo.tipo === "BOMBA" || nodo.tipo === "VALVULA";
+        }
+        if (modoPlanoCapa === "SENSORES") {
+          return (
+            nodo.tipo === "BOMBA" ||
+            nodo.tipo === "NODO_ESP32" ||
+            nodo.tipo === "REPETIDOR"
+          );
+        }
+        return true;
+      });
+
+      nodosVisibles.forEach((nodo) => {
+        const sx = aPantallaX(nodo.x);
+        const sy = aPantallaY(nodo.y);
+        const estilo = ESTILOS_NODO[nodo.tipo] || ESTILOS_NODO.VALVULA;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sx, sy, radio, 0, Math.PI * 2);
+        ctx.fillStyle = estilo.color;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.2, radio * 0.16);
+        ctx.strokeStyle = estilo.borde;
+        ctx.stroke();
+
+        ctx.font = `${tamIcono}px sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(estilo.icono, sx, sy + 0.5);
+
+        if (!ocultarEtiquetas && zoomCanvas >= 1.15) {
+          const textoEtiqueta =
+            zoomCanvas >= 1.7
+              ? `${nodo.etiqueta} (${nodo.x},${nodo.y})`
+              : nodo.etiqueta;
+
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = `bold ${tamFuente}px sans-serif`;
+          ctx.fillText(textoEtiqueta, sx, sy + radio + tamFuente + 2);
+        }
+        ctx.restore();
+      });
+    }
   }
 
   if (parcelasDisponibles.length === 0 && nodosPlano.length === 0) {

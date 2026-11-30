@@ -114,9 +114,9 @@
         </div>
       </header>
 
-      <!-- FILA SUPERIOR AL MISMO NIVEL: Métricas (izq) y ASIR IO (der) -->
+      <!-- FILA SUPERIOR AL MISMO NIVEL: Métricas sintetizadas (izq) y ASIR IO (der) -->
       <section class="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
-        <!-- Izquierda: Métricas y Costos IO -->
+        <!-- Izquierda: Resumen sintetizado y enlace a ASIR IO -->
         <div
           class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm"
         >
@@ -129,103 +129,134 @@
               <span class="text-sm">📊</span>
               <span
                 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide truncate"
-                >Métricas y Presupuesto Hidráulico (IO)</span
+                >Resumen de Red y Costos (IO)</span
               >
             </div>
             <span
               id="icoToggleIo"
               class="text-[11px] font-mono text-sky-600 dark:text-sky-400 bg-slate-100 dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 shrink-0"
-              >▼ Ver detalle</span
+              >▼ Ver resumen</span
             >
           </button>
 
           <div
             id="panelMetricasIoDesplegable"
-            class="hidden border-t border-slate-200 dark:border-slate-700 p-2.5 bg-slate-50 dark:bg-slate-900/60 grid grid-cols-2 gap-2"
+            class="hidden border-t border-slate-200 dark:border-slate-700 p-2.5 bg-slate-50 dark:bg-slate-900/60 space-y-2"
           >
-            <div
-              class="bg-white dark:bg-slate-800 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
-            >
-              <p
-                class="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400"
+            <div class="grid grid-cols-2 gap-2">
+              <div
+                class="bg-white dark:bg-slate-800 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
               >
-                Tubería PVC (MST)
-              </p>
-              <h4
-                id="kpiMetrosPvc"
-                class="text-base font-black text-sky-600 dark:text-sky-400"
+                <p
+                  class="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400"
+                >
+                  Tubería PVC (Plano)
+                </p>
+                <h4
+                  id="kpiMetrosPvc"
+                  class="text-base font-black text-sky-600 dark:text-sky-400"
+                >
+                  0.0 m
+                </h4>
+                <p
+                  id="kpiTramosPvc"
+                  class="text-[10px] text-slate-500 dark:text-slate-400"
+                >
+                  0 tramos
+                </p>
+              </div>
+
+              <div
+                class="bg-white dark:bg-slate-800 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 space-y-1"
               >
-                0.0 m
-              </h4>
-              <p
-                id="kpiTramosPvc"
-                class="text-[10px] text-slate-500 dark:text-slate-400"
+                <div class="flex items-start justify-between gap-1.5">
+                  <p
+                    class="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 leading-tight"
+                  >
+                    Costo Base (Plano)
+                  </p>
+                  <div
+                    id="subrectanguloCostoEstimadoIo"
+                    class="shrink-0 rounded-md border border-blue-400/40 bg-blue-500/10 dark:bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300 leading-tight whitespace-nowrap"
+                  >
+                    Costo estimado: —
+                  </div>
+                </div>
+                <h4
+                  id="kpiCostoPvc"
+                  class="text-base font-black text-amber-600 dark:text-amber-400"
+                >
+                  S/ 0.00
+                </h4>
+                <p
+                  id="kpiNotaPresupuestoIo"
+                  class="text-[10px] text-slate-500 dark:text-slate-400"
+                >
+                  Solo tubería base; detalle en ASIR IO
+                </p>
+              </div>
+
+              <div
+                class="bg-white dark:bg-slate-800 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
               >
-                0 tramos
-              </p>
+                <p
+                  class="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400"
+                >
+                  Enlaces Mesh
+                </p>
+                <h4
+                  id="kpiEnlacesMesh"
+                  class="text-base font-black text-emerald-600 dark:text-emerald-400"
+                >
+                  0 enlaces
+                </h4>
+                <p
+                  id="kpiEstadoMesh"
+                  class="text-[10px] text-slate-500 dark:text-slate-400"
+                >
+                  Cobertura inalámbrica
+                </p>
+              </div>
+
+              <div
+                class="bg-white dark:bg-slate-800 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
+              >
+                <p
+                  class="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400"
+                >
+                  Nodos en Plano
+                </p>
+                <h4
+                  id="kpiTotalNodos"
+                  class="text-base font-black text-purple-600 dark:text-purple-400"
+                >
+                  0 nodos
+                </h4>
+                <p
+                  id="kpiDetalleNodos"
+                  class="text-[10px] text-slate-500 dark:text-slate-400"
+                >
+                  Bombas y válvulas
+                </p>
+              </div>
             </div>
 
             <div
-              class="bg-white dark:bg-slate-800 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
+              class="flex flex-wrap items-center justify-between gap-2 px-1 pt-1 text-[11px] text-slate-600 dark:text-slate-400"
             >
-              <p
-                class="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400"
+              <span>
+                El monto de este cuadro es solo base en plano. Para ver el
+                presupuesto completo de ASIR IO, abre el plano en ASIR IO.
+              </span>
+              <a
+                id="enlaceDetalleCostosAsirIo"
+                href="http://localhost:5173"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="font-bold text-sky-600 dark:text-sky-400 hover:underline shrink-0"
               >
-                Costo Estimado
-              </p>
-              <h4
-                id="kpiCostoPvc"
-                class="text-base font-black text-amber-600 dark:text-amber-400"
-              >
-                S/ 0.00
-              </h4>
-              <p class="text-[10px] text-slate-500 dark:text-slate-400">
-                Según tarifa por metro
-              </p>
-            </div>
-
-            <div
-              class="bg-white dark:bg-slate-800 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
-            >
-              <p
-                class="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400"
-              >
-                Enlaces Mesh
-              </p>
-              <h4
-                id="kpiEnlacesMesh"
-                class="text-base font-black text-emerald-600 dark:text-emerald-400"
-              >
-                0 enlaces
-              </h4>
-              <p
-                id="kpiEstadoMesh"
-                class="text-[10px] text-slate-500 dark:text-slate-400"
-              >
-                Cobertura inalámbrica
-              </p>
-            </div>
-
-            <div
-              class="bg-white dark:bg-slate-800 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700"
-            >
-              <p
-                class="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400"
-              >
-                Nodos en Plano
-              </p>
-              <h4
-                id="kpiTotalNodos"
-                class="text-base font-black text-purple-600 dark:text-purple-400"
-              >
-                0 nodos
-              </h4>
-              <p
-                id="kpiDetalleNodos"
-                class="text-[10px] text-slate-500 dark:text-slate-400"
-              >
-                Bombas y válvulas
-              </p>
+                Ver detalle en ASIR IO ↗
+              </a>
             </div>
           </div>
         </div>
@@ -517,9 +548,9 @@
             </div>
           </div>
 
-          <!-- 4. Capas -->
+          <!-- 4. Capas y Planos de Vista -->
           <div
-            class="border-t border-slate-200 dark:border-slate-700 pt-3.5 space-y-2"
+            class="border-t border-slate-200 dark:border-slate-700 pt-3.5 space-y-2.5"
           >
             <h3
               class="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 tracking-wider"
@@ -527,17 +558,45 @@
               4. Capas de Optimización
             </h3>
 
+            <div
+              class="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-300 dark:border-slate-700 text-[11px] font-bold"
+            >
+              <button
+                type="button"
+                data-modo-plano="TODO"
+                onclick="cambiarModoPlanoCapa('TODO')"
+                class="modo-plano-btn bg-sky-600 text-white py-1.5 px-1 rounded-lg transition text-center shadow"
+              >
+                Todo
+              </button>
+              <button
+                type="button"
+                data-modo-plano="VALVULAS"
+                onclick="cambiarModoPlanoCapa('VALVULAS')"
+                class="modo-plano-btn text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white py-1.5 px-1 rounded-lg transition text-center"
+              >
+                Válvulas
+              </button>
+              <button
+                type="button"
+                data-modo-plano="SENSORES"
+                onclick="cambiarModoPlanoCapa('SENSORES')"
+                class="modo-plano-btn text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white py-1.5 px-1 rounded-lg transition text-center"
+              >
+                Sensores
+              </button>
+            </div>
+
             <label
               class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer"
             >
               <input
                 type="checkbox"
                 id="chkCapaPvc"
-                checked
-                onchange="redibujarLienzo()"
+                onchange="alternarVistaSoloTuberiasPvc(this.checked)"
                 class="rounded bg-slate-100 dark:bg-slate-900 border-slate-400 dark:border-slate-600 text-sky-500"
               />
-              <span>🚰 Ruta Óptima Tuberías PVC</span>
+              <span>🚰 Solo Tuberías PVC</span>
             </label>
 
             <label
@@ -545,12 +604,11 @@
             >
               <input
                 type="checkbox"
-                id="chkCapaMesh"
-                checked
+                id="chkOcultarEtiquetas"
                 onchange="redibujarLienzo()"
-                class="rounded bg-slate-100 dark:bg-slate-900 border-slate-400 dark:border-slate-600 text-emerald-500"
+                class="rounded bg-slate-100 dark:bg-slate-900 border-slate-400 dark:border-slate-600 text-sky-500"
               />
-              <span>📡 Enlaces Inalámbricos Mesh</span>
+              <span>🏷️ Ocultar etiquetas</span>
             </label>
           </div>
 
@@ -591,13 +649,19 @@
                 ><span
                   class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"
                 ></span>
-                ESP32</span
+                ESP32 / Sensor</span
               >
               <span class="flex items-center gap-1"
                 ><span
                   class="w-2.5 h-2.5 rounded-full bg-purple-400 inline-block"
                 ></span>
                 Repetidor</span
+              >
+              <span class="flex items-center gap-1"
+                ><span
+                  class="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block"
+                ></span>
+                Aspersor (IO)</span
               >
               <span class="text-slate-400 dark:text-slate-600">|</span>
               <span class="text-sky-600 dark:text-sky-400 font-semibold"
@@ -682,7 +746,7 @@
           if (ico) ico.innerText = "▲ Ocultar";
         } else {
           panel.classList.add("hidden");
-          if (ico) ico.innerText = "▼ Ver detalle";
+          if (ico) ico.innerText = "▼ Ver resumen";
         }
       }
     </script>
