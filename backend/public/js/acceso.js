@@ -2,6 +2,12 @@
   window.location.href = "/alertas.html";
 }
 
+const GOOGLE_CLIENT_ID =
+  window.ASIR_GOOGLE_CLIENT_ID ||
+  "213360904495-nn9m1es03v63k1h1cmqkvqiaatao3j0v.apps.googleusercontent.com";
+
+let googleClientListo = false;
+
 function mostrarForm(modo) {
   const fLogin = document.getElementById("formLogin");
   const fReg = document.getElementById("formRegistro");
@@ -55,6 +61,60 @@ function mostrarMensaje(texto, esError = false) {
     esError ? "text-red-400" : "text-emerald-400",
   );
   box.innerText = texto;
+}
+
+async function manejarRespuestaGoogle(response) {
+  if (!response || !response.credential) {
+    mostrarMensaje("No se recibió credencial de Google", true);
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/auth/google", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential: response.credential }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (res.ok) {
+      const usuario = data.usuario || data;
+      localStorage.setItem("usuario_asir", JSON.stringify(usuario));
+      window.location.href = "/alertas.html";
+    } else {
+      mostrarMensaje(
+        data.error ||
+          `No se pudo iniciar sesión con Google (código ${res.status})`,
+        true,
+      );
+    }
+  } catch (err) {
+    mostrarMensaje("Error de conexión al validar con Google", true);
+  }
+}
+
+function inicializarGoogleAuth() {
+  if (googleClientListo || !window.google?.accounts?.id) return;
+
+  window.google.accounts.id.initialize({
+    client_id: GOOGLE_CLIENT_ID,
+    callback: manejarRespuestaGoogle,
+  });
+
+  const contenedor = document.getElementById("btnGoogleOficial");
+  if (contenedor) {
+    contenedor.innerHTML = "";
+    window.google.accounts.id.renderButton(contenedor, {
+      theme: "outline",
+      size: "large",
+      shape: "pill",
+      text: "continue_with",
+      width: 340,
+    });
+  }
+
+  googleClientListo = true;
 }
 
 async function ejecutarLogin(e) {
@@ -128,6 +188,8 @@ async function ejecutarRegistro(e) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  inicializarGoogleAuth();
+
   const formLogin = document.getElementById("formLogin");
   const formRegistro = document.getElementById("formRegistro");
 
@@ -138,3 +200,5 @@ document.addEventListener("DOMContentLoaded", () => {
     formRegistro.addEventListener("submit", ejecutarRegistro);
   }
 });
+
+window.addEventListener("load", inicializarGoogleAuth);

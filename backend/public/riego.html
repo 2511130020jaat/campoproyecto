@@ -3,216 +3,421 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ASIR - Control y Ahorro de Riego</title>
-    <script src="https://cdn.tailwindcss.com"></script>    <link rel="stylesheet" href="/css/asir-theme.css" />
+    <title>ASIR - Control de Riego</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/css/asir-theme.css" />
     <script src="/js/theme.js"></script>
 
     <script src="/js/auth.js"></script>
-    <script src="/js/sidebar.js"></script>    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="/js/sidebar.js"></script>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
     <script src="/js/riego.js" defer></script>
+
+    <style>
+      .barra-resumen-verde {
+        color: #14532d;
+      }
+
+      .barra-resumen-verde summary {
+        list-style: none;
+        cursor: pointer;
+      }
+
+      .barra-resumen-verde summary::-webkit-details-marker {
+        display: none;
+      }
+
+      /* Solo en tono oscuro: letras verdes claras legibles en la barra superior */
+      body.dark .barra-resumen-verde,
+      body.dark .barra-resumen-verde summary,
+      body.dark .barra-resumen-verde span,
+      body.dark .barra-resumen-verde strong,
+      body.dark .barra-resumen-verde div,
+      body[data-theme*="dark"] .barra-resumen-verde,
+      body[data-theme*="dark"] .barra-resumen-verde summary,
+      body[data-theme*="dark"] .barra-resumen-verde span,
+      body[data-theme*="dark"] .barra-resumen-verde strong,
+      body[data-theme*="dark"] .barra-resumen-verde div,
+      body[class*="dark"] .barra-resumen-verde,
+      body[class*="dark"] .barra-resumen-verde summary,
+      body[class*="dark"] .barra-resumen-verde span,
+      body[class*="dark"] .barra-resumen-verde strong,
+      body[class*="dark"] .barra-resumen-verde div,
+      html.dark .barra-resumen-verde,
+      html.dark .barra-resumen-verde summary,
+      html.dark .barra-resumen-verde span,
+      html.dark .barra-resumen-verde strong,
+      html.dark .barra-resumen-verde div {
+        color: #4ade80 !important;
+      }
+
+      .selector-parcela-compacto {
+        background-color: #facc15;
+        color: #090d16;
+        border-radius: 10px;
+        padding: 6px 10px;
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        max-width: 100%;
+      }
+
+      .selector-parcela-compacto select {
+        background-color: #ffffff;
+        color: #090d16;
+        border-radius: 8px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        min-width: 220px;
+        max-width: 100%;
+      }
+
+      .selector-parcela-compacto select option,
+      .selector-parcela-compacto select optgroup {
+        background-color: #ffffff;
+        color: #090d16;
+      }
+
+      /* Panel exterior: oscuro integrado por defecto; blanco solo en tema claro explícito */
+      .panel-control-riego {
+        background-color: #111827;
+        color: #f8fafc;
+        border: 1px solid #1f2937;
+        border-radius: 14px;
+      }
+
+      body.tema-claro .panel-control-riego,
+      body.light-theme .panel-control-riego,
+      html.light .panel-control-riego {
+        background-color: #ffffff;
+        color: #0f172a;
+        border: 1px solid #e2e8f0;
+      }
+
+      /* Solo la tarjeta del campo/sector se mantiene oscura y más profunda */
+      .tarjeta-sector-riego,
+      #cardControlSectorSeleccionado .bg-slate-800,
+      #cardControlSectorSeleccionado .bg-slate-900,
+      #cardControlSectorSeleccionado .bg-\[\#0f172a\],
+      #cardControlSectorSeleccionado .bg-\[\#1e293b\] {
+        background-color: #050912 !important;
+        color: #f8fafc !important;
+        border: 1px solid #1e293b;
+        border-radius: 12px;
+      }
+
+      #cardControlSectorSeleccionado {
+        color: #f8fafc;
+      }
+
+      #cardControlSectorSeleccionado h1,
+      #cardControlSectorSeleccionado h2,
+      #cardControlSectorSeleccionado h3,
+      #cardControlSectorSeleccionado h4,
+      #cardControlSectorSeleccionado label,
+      #cardControlSectorSeleccionado strong {
+        color: #f8fafc;
+      }
+
+      #cardControlSectorSeleccionado p,
+      #cardControlSectorSeleccionado span:not(.badge) {
+        color: #cbd5e1;
+      }
+
+      /* Solo en tono claro: letras de la tarjeta oscura en blanco */
+      body:not(.dark):not([data-theme*="dark"]):not([class*="dark"])
+        #cardControlSectorSeleccionado,
+      body:not(.dark):not([data-theme*="dark"]):not([class*="dark"])
+        #cardControlSectorSeleccionado
+        h1,
+      body:not(.dark):not([data-theme*="dark"]):not([class*="dark"])
+        #cardControlSectorSeleccionado
+        h2,
+      body:not(.dark):not([data-theme*="dark"]):not([class*="dark"])
+        #cardControlSectorSeleccionado
+        h3,
+      body:not(.dark):not([data-theme*="dark"]):not([class*="dark"])
+        #cardControlSectorSeleccionado
+        h4,
+      body:not(.dark):not([data-theme*="dark"]):not([class*="dark"])
+        #cardControlSectorSeleccionado
+        label,
+      body:not(.dark):not([data-theme*="dark"]):not([class*="dark"])
+        #cardControlSectorSeleccionado
+        strong,
+      body:not(.dark):not([data-theme*="dark"]):not([class*="dark"])
+        #cardControlSectorSeleccionado
+        p,
+      body:not(.dark):not([data-theme*="dark"]):not([class*="dark"])
+        #cardControlSectorSeleccionado
+        span:not(.badge) {
+        color: #ffffff !important;
+      }
+
+      /* Verdes claros dentro de la tarjeta oscura para buena lectura */
+      #cardControlSectorSeleccionado .text-emerald-300,
+      #cardControlSectorSeleccionado .text-emerald-400,
+      #cardControlSectorSeleccionado .text-emerald-500,
+      #cardControlSectorSeleccionado .text-emerald-600 {
+        color: #4ade80 !important;
+      }
+
+      /* Botones de modo no seleccionados: oscuros por defecto, blancos solo en tema claro */
+      #cardControlSectorSeleccionado .btn-modo-no-activo {
+        background-color: #0f172a !important;
+        color: #cbd5e1 !important;
+      }
+
+      body.tema-claro #cardControlSectorSeleccionado .btn-modo-no-activo,
+      body.light-theme #cardControlSectorSeleccionado .btn-modo-no-activo,
+      html.light #cardControlSectorSeleccionado .btn-modo-no-activo {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+      }
+
+      /* Sin bordes en los campos de cultivo e intervalo */
+      #cardControlSectorSeleccionado
+        input:not([type="checkbox"]):not([type="radio"]),
+      #cardControlSectorSeleccionado select,
+      #cardControlSectorSeleccionado textarea {
+        background-color: #0f172a !important;
+        color: #f8fafc !important;
+        border: none !important;
+        box-shadow: none !important;
+      }
+
+      #cardControlSectorSeleccionado select option {
+        background-color: #0f172a;
+        color: #f8fafc;
+      }
+
+      /* Cabecera del mapa: integrada en oscuro y blanca en tema claro */
+      .cabecera-mapa-riego {
+        background-color: #111827;
+        color: #f8fafc;
+        border-bottom: 1px solid #1f2937;
+      }
+
+      body.tema-claro .cabecera-mapa-riego,
+      body.light-theme .cabecera-mapa-riego,
+      html.light .cabecera-mapa-riego {
+        background-color: #ffffff;
+        color: #0f172a;
+        border-bottom: 1px solid #e2e8f0;
+      }
+
+      #modalHistorialRiegoCompleto {
+        z-index: 9999 !important;
+      }
+
+      .leaflet-container {
+        z-index: 1;
+      }
+    </style>
   </head>
   <body class="font-sans flex min-h-screen">
     <div id="sidebar-container"></div>
 
-    <main class="flex-grow p-4 md:p-6 space-y-8 min-w-0">
+    <main class="flex-grow p-4 md:p-5 space-y-5 min-w-0">
       <header
-        class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-700 pb-4"
+        class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/40 pb-3"
       >
         <div class="flex items-center gap-3">
-          <button id="btnMenu" class="lg:hidden text-2xl text-slate-300">
+          <button id="btnMenu" class="lg:hidden text-2xl text-slate-400">
             ☰
           </button>
           <div>
-            <h2 class="text-xl font-bold text-sky-400">
+            <h2 class="text-lg font-bold text-sky-400">
               💧 Control y Automatización de Riego
             </h2>
             <p class="text-xs text-slate-400">
-              Centro único para elegir cómo se riega cada campo, programar
-              turnos y medir el ahorro de agua
+              Centro único para elegir cómo se riega cada campo y programar
+              turnos
             </p>
           </div>
         </div>
 
         <button
+          type="button"
           onclick="apagarTodoEmergencia()"
-          class="bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 text-xs font-bold px-4 py-2 rounded-xl transition flex items-center gap-2"
+          class="bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-2 cursor-pointer"
         >
           <span>🛑</span> Cerrar Todos los Riegos
         </button>
       </header>
 
-      <!-- BLOQUE 1: RESUMEN DE OPERACIÓN Y AHORRO HÍDRICO -->
-      <section class="space-y-3">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 class="text-sm font-bold text-slate-200 uppercase tracking-wider">
-              1. Resumen de Operación y Ahorro Hídrico
-            </h3>
-            <p class="text-xs text-slate-400">
-              Impacto del riego inteligente guiado por sensores y pronóstico de lluvia
-            </p>
-          </div>
+      <!-- BLOQUE 1: RESUMEN COMPACTO SIN AHORROS -->
+      <section class="space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3
+            class="text-[11px] font-bold text-slate-400 uppercase tracking-wider"
+          >
+            1. Resumen de Operación
+          </h3>
           <button
             type="button"
             onclick="abrirModalHistorialRiego()"
-            class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 hover:text-sky-300 text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-sm"
+            class="text-emerald-600 hover:text-emerald-500 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
           >
-            <span>📜</span> Ver Historial Completo de Riegos y Ahorros
-          </button>
-        </div>
-          <button
-            type="button"
-            onclick="abrirModalHistorialRiego()"
-            class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 hover:text-sky-300 text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-2 shadow-sm"
-          >
-            <span>📜</span> Ver Historial Completo de Riegos y Ahorros
+            <span>📜</span> Ver Historial Completo de Riegos
           </button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div
-            class="bg-slate-800 p-5 rounded-2xl border border-slate-700 flex items-center justify-between shadow-lg"
-          >
-            <div>
-              <p class="text-xs text-slate-400 font-semibold uppercase">
-                Campos en Modo Inteligente
-              </p>
-              <h4
-                id="kpiCamposAuto"
-                class="text-2xl font-black text-sky-400 mt-1"
-              >
-                0 / 0
-              </h4>
-              <p id="kpiDetalleCampos" class="text-[11px] text-slate-500 mt-1">
-                0 en riego manual activo
-              </p>
+        <details
+          open
+          class="barra-resumen-verde bg-emerald-500/15 border border-emerald-600/20 rounded-lg px-3 py-1.5"
+        >
+          <summary class="flex items-center justify-between gap-2 select-none">
+            <div
+              class="flex flex-wrap items-center gap-x-5 gap-y-0.5 text-[11px] font-bold"
+            >
+              <span class="flex items-center gap-1">
+                <span>🤖</span>
+                <span>Modo Inteligente:</span>
+                <strong id="kpiCamposAuto" class="font-black">0 / 0</strong>
+                <span id="kpiDetalleCampos" class="font-medium opacity-85"
+                  >(0 en manual)</span
+                >
+              </span>
+              <span class="flex items-center gap-1">
+                <span>🌦️</span>
+                <span>Evitados por lluvia:</span>
+                <strong id="kpiRiegosEvitados" class="font-black"
+                  >0 turnos</strong
+                >
+              </span>
             </div>
-            <span class="text-3xl bg-sky-500/10 p-3 rounded-xl">🤖</span>
-          </div>
+            <span class="text-[11px] font-bold shrink-0">▾</span>
+          </summary>
 
           <div
-            class="bg-slate-800 p-5 rounded-2xl border border-slate-700 flex items-center justify-between shadow-lg"
+            class="mt-1.5 pt-1.5 border-t border-emerald-600/20 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold"
           >
-            <div>
-              <p class="text-xs text-slate-400 font-semibold uppercase">
-                Riegos Evitados por Lluvia
-              </p>
-              <h4
-                id="kpiRiegosEvitados"
-                class="text-2xl font-black text-emerald-400 mt-1"
-              >
-                0 turnos
-              </h4>
-              <p class="text-[11px] text-slate-500 mt-1">
-                Pospuestos por pronóstico climático
-              </p>
-            </div>
-            <span class="text-3xl bg-emerald-500/10 p-3 rounded-xl">🌦️</span>
+            <span
+              >Riegos pospuestos automáticamente por pronóstico climático</span
+            >
+            <span id="kpiResumenClimaDetalle" class="font-mono opacity-90"
+              >Monitoreo activo</span
+            >
           </div>
-
-          <div
-            class="bg-slate-800 p-5 rounded-2xl border border-slate-700 flex items-center justify-between shadow-lg"
-          >
-            <div>
-              <p class="text-xs text-slate-400 font-semibold uppercase">
-                Agua Estimada Ahorrada
-              </p>
-              <h4
-                id="kpiAguaAhorrada"
-                class="text-2xl font-black text-cyan-400 mt-1"
-              >
-                0.00 m³
-              </h4>
-              <p
-                id="kpiLitrosAhorrados"
-                class="text-[11px] text-slate-500 mt-1"
-              >
-                Equivalente a 0 litros conservados
-              </p>
-            </div>
-            <span class="text-3xl bg-cyan-500/10 p-3 rounded-xl">💧</span>
-          </div>
-        </div>
+        </details>
       </section>
 
-      <hr class="border-slate-800" />
-
       <!-- BLOQUE 2: MODO DE OPERACIÓN POR CAMPO / PARCELA -->
-      <section class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+      <section class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 class="text-sm font-bold text-slate-200 uppercase tracking-wider">
+            <h3
+              class="text-sm font-bold text-slate-300 uppercase tracking-wider"
+            >
               2. Selección de Campo y Modo de Operación
             </h3>
             <p class="text-xs text-slate-400">
-              Elige el campo en el que vas a trabajar para configurar sus válvulas, horarios y ver su ubicación
+              Elige el campo en el que vas a trabajar para configurar sus
+              válvulas, cultivo, intervalo de humedad, horarios y ver su
+              ubicación
             </p>
           </div>
-          <span id="lblResumenValvulas" class="text-xs text-slate-400">Cargando campos...</span>
+          <span id="lblResumenValvulas" class="text-xs text-slate-400"
+            >Cargando campos...</span
+          >
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <!-- Columna Izquierda: Selección de Parcela y Configuración de Operación (7 cols) -->
-          <div class="lg:col-span-7 bg-slate-800 border border-slate-700 rounded-xl p-5 flex flex-col justify-between space-y-4 shadow-sm">
-            <div>
-              <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                Selecciona la Parcela de Trabajo
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <!-- Columna Izquierda: Panel con selector de parcela amarillo y tarjeta del campo oscura (7 cols) -->
+          <div
+            class="panel-control-riego lg:col-span-7 p-4 space-y-3.5 shadow-sm"
+          >
+            <div class="selector-parcela-compacto">
+              <label
+                for="selCampoFiltroRiego"
+                class="text-[11px] font-black uppercase tracking-wider text-slate-900"
+              >
+                Parcela:
               </label>
               <select
                 id="selCampoFiltroRiego"
                 onchange="seleccionarCampoRiegoActivo(this.value)"
-                class="w-full bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg p-2.5 font-semibold focus:outline-none focus:border-sky-500"
+                class="focus:outline-none cursor-pointer"
               >
                 <option value="">Cargando parcelas...</option>
               </select>
             </div>
 
-            <!-- Tarjeta de control de modo de la parcela seleccionada -->
-            <div id="cardControlSectorSeleccionado" class="space-y-4">
-              <div id="gridSectoresRiego" class="grid grid-cols-1 gap-4">
+            <!-- Tarjeta oscura del campo seleccionado -->
+            <div id="cardControlSectorSeleccionado">
+              <div id="gridSectoresRiego" class="grid grid-cols-1 gap-3">
                 <!-- Se inyecta la tarjeta del campo seleccionado -->
               </div>
             </div>
           </div>
 
-          <!-- Columna Derecha: Pequeño cuadro con el mapa de la parcela seleccionada (5 cols) -->
-          <div class="lg:col-span-5 bg-slate-800 border border-slate-700 rounded-xl overflow-hidden flex flex-col shadow-sm">
-            <div class="p-3 border-b border-slate-700 flex items-center justify-between bg-slate-900/60">
-              <span class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+          <!-- Columna Derecha: Barra superior y mapa de la parcela seleccionada (5 cols) -->
+          <div
+            class="lg:col-span-5 rounded-xl overflow-hidden bg-slate-900 border border-slate-800 shadow-sm"
+          >
+            <div
+              class="cabecera-mapa-riego px-3.5 py-2.5 flex items-center justify-between"
+            >
+              <span class="text-xs font-bold flex items-center gap-1.5">
                 <span>🗺️</span> Plano del Sector Seleccionado
               </span>
-              <span id="lblMetaMapaRiego" class="text-[11px] font-mono text-emerald-400">Sector activo</span>
+              <span
+                id="lblMetaMapaRiego"
+                class="text-[11px] font-mono font-semibold text-emerald-400 truncate max-w-[160px]"
+                >Sector activo</span
+              >
             </div>
-            <div class="relative flex-grow w-full min-h-[260px] h-[280px]">
-              <div id="mapaRiegoSector" class="w-full h-full z-10"></div>
+            <div id="contenedorMapaRiego" class="w-full h-[340px] bg-slate-900">
+              <div id="mapaRiegoSector" class="w-full h-full"></div>
             </div>
           </div>
         </div>
       </section>
 
-      <hr class="border-slate-800" />
       <!-- BLOQUE 3: PROGRAMACIÓN DE HORARIOS SEMANALES -->
-      <section class="space-y-4">
-        <div>
-          <h3 class="text-sm font-bold text-slate-200 uppercase tracking-wider">
-            3. Programación de Horarios Semanales
-          </h3>
-          <p class="text-xs text-slate-400">
-            Los horarios programados se ejecutan automáticamente únicamente
-            cuando el campo está en modo Inteligente
-          </p>
+      <section class="space-y-4 pt-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3
+              class="text-sm font-bold text-slate-300 uppercase tracking-wider"
+            >
+              3. Programación de Horarios Semanales
+            </h3>
+            <p class="text-xs text-slate-400">
+              Los horarios programados se ejecutan automáticamente únicamente
+              cuando el campo está en modo Inteligente
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span
+              id="lblFiltroHorariosParcela"
+              class="text-xs font-semibold text-emerald-600 px-2.5 py-1"
+            >
+              Parcela activa
+            </span>
+            <button
+              type="button"
+              id="btnAlternarFiltroHorarios"
+              onclick="alternarFiltroHorariosParcela()"
+              class="text-slate-400 hover:text-sky-400 text-xs font-semibold px-2.5 py-1 transition cursor-pointer"
+            >
+              Ver todos
+            </button>
+          </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <!-- Formulario nuevo horario -->
-          <div
-            class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl lg:col-span-1 h-fit"
-          >
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <div class="lg:col-span-1 py-2">
             <h4
-              class="text-sm font-bold text-slate-200 mb-4 flex items-center gap-2"
+              class="text-sm font-bold text-slate-300 mb-3 flex items-center gap-2"
             >
               <span>⏰</span> Nuevo Turno Programado
             </h4>
@@ -222,17 +427,16 @@
               onsubmit="crearProgramacion(event)"
               class="space-y-4"
             >
-              <div>
-                <label class="block text-xs font-semibold text-slate-400 mb-1"
-                  >Campo / Parcela *</label
+              <div class="flex items-center justify-between gap-2 py-1">
+                <span
+                  class="text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                  >Parcela activa:</span
                 >
-                <select
-                  id="selParcelaRiego"
-                  required
-                  class="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg p-2.5 focus:outline-none focus:border-sky-500"
+                <span
+                  id="lblParcelaTurnoSincronizada"
+                  class="text-xs font-bold text-amber-500 truncate"
+                  >--</span
                 >
-                  <option value="">Selecciona una parcela...</option>
-                </select>
               </div>
 
               <div>
@@ -247,7 +451,7 @@
                     type="button"
                     data-dia="L"
                     onclick="toggleDia(this)"
-                    class="dia-pill bg-sky-600 text-white font-bold text-xs py-2 rounded-lg border border-sky-400/40 transition"
+                    class="dia-pill bg-sky-600 text-white font-bold text-xs py-2 rounded-lg transition cursor-pointer"
                   >
                     L
                   </button>
@@ -255,7 +459,7 @@
                     type="button"
                     data-dia="M"
                     onclick="toggleDia(this)"
-                    class="dia-pill bg-slate-900 text-slate-400 font-bold text-xs py-2 rounded-lg border border-slate-700 transition"
+                    class="dia-pill bg-slate-500/15 text-slate-400 font-bold text-xs py-2 rounded-lg transition cursor-pointer"
                   >
                     M
                   </button>
@@ -263,7 +467,7 @@
                     type="button"
                     data-dia="X"
                     onclick="toggleDia(this)"
-                    class="dia-pill bg-sky-600 text-white font-bold text-xs py-2 rounded-lg border border-sky-400/40 transition"
+                    class="dia-pill bg-sky-600 text-white font-bold text-xs py-2 rounded-lg transition cursor-pointer"
                   >
                     X
                   </button>
@@ -271,7 +475,7 @@
                     type="button"
                     data-dia="J"
                     onclick="toggleDia(this)"
-                    class="dia-pill bg-slate-900 text-slate-400 font-bold text-xs py-2 rounded-lg border border-slate-700 transition"
+                    class="dia-pill bg-slate-500/15 text-slate-400 font-bold text-xs py-2 rounded-lg transition cursor-pointer"
                   >
                     J
                   </button>
@@ -279,7 +483,7 @@
                     type="button"
                     data-dia="V"
                     onclick="toggleDia(this)"
-                    class="dia-pill bg-sky-600 text-white font-bold text-xs py-2 rounded-lg border border-sky-400/40 transition"
+                    class="dia-pill bg-sky-600 text-white font-bold text-xs py-2 rounded-lg transition cursor-pointer"
                   >
                     V
                   </button>
@@ -287,7 +491,7 @@
                     type="button"
                     data-dia="S"
                     onclick="toggleDia(this)"
-                    class="dia-pill bg-slate-900 text-slate-400 font-bold text-xs py-2 rounded-lg border border-slate-700 transition"
+                    class="dia-pill bg-slate-500/15 text-slate-400 font-bold text-xs py-2 rounded-lg transition cursor-pointer"
                   >
                     S
                   </button>
@@ -295,7 +499,7 @@
                     type="button"
                     data-dia="D"
                     onclick="toggleDia(this)"
-                    class="dia-pill bg-slate-900 text-slate-400 font-bold text-xs py-2 rounded-lg border border-slate-700 transition"
+                    class="dia-pill bg-slate-500/15 text-slate-400 font-bold text-xs py-2 rounded-lg transition cursor-pointer"
                   >
                     D
                   </button>
@@ -304,7 +508,9 @@
 
               <div class="grid grid-cols-2 gap-3">
                 <div>
-                  <label class="block text-xs font-semibold text-slate-400 mb-1"
+                  <label
+                    for="txtHoraInicio"
+                    class="block text-xs font-semibold text-slate-400 mb-1"
                     >Hora de Inicio *</label
                   >
                   <input
@@ -312,11 +518,13 @@
                     id="txtHoraInicio"
                     value="06:30"
                     required
-                    class="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg p-2.5 focus:outline-none focus:border-sky-500"
+                    class="w-full bg-slate-500/10 text-slate-300 text-xs rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
                   />
                 </div>
                 <div>
-                  <label class="block text-xs font-semibold text-slate-400 mb-1"
+                  <label
+                    for="txtDuracion"
+                    class="block text-xs font-semibold text-slate-400 mb-1"
                     >Duración (min) *</label
                   >
                   <input
@@ -326,28 +534,23 @@
                     max="240"
                     value="20"
                     required
-                    class="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg p-2.5 focus:outline-none focus:border-sky-500"
+                    class="w-full bg-slate-500/10 text-slate-300 text-xs rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
                   />
                 </div>
               </div>
 
               <button
                 type="submit"
-                class="w-full bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-xs transition shadow-lg"
+                class="w-full bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-xs transition cursor-pointer"
               >
                 ➕ Guardar Horario
               </button>
             </form>
           </div>
 
-          <!-- Tabla de horarios activos -->
-          <div
-            class="bg-slate-800 rounded-2xl border border-slate-700 overflow-hidden shadow-xl lg:col-span-2"
-          >
-            <div
-              class="p-4 border-b border-slate-700 flex justify-between items-center"
-            >
-              <h4 class="text-sm font-bold text-slate-200">
+          <div class="lg:col-span-2 py-2">
+            <div class="pb-3 flex justify-between items-center">
+              <h4 class="text-sm font-bold text-slate-300">
                 📅 Turnos Semanales Activos
               </h4>
               <span id="contadorHorarios" class="text-xs text-slate-400"
@@ -356,10 +559,11 @@
             </div>
 
             <div class="overflow-x-auto">
-              <table class="w-full text-left text-sm text-slate-300">
-                <thead class="bg-slate-900 text-xs text-slate-400 uppercase">
+              <table class="w-full text-left text-sm text-slate-400">
+                <thead class="text-xs text-slate-400 uppercase">
                   <tr>
                     <th class="p-3">Campo</th>
+                    <th class="p-3">Parcela</th>
                     <th class="p-3">Días</th>
                     <th class="p-3">Hora</th>
                     <th class="p-3">Duración</th>
@@ -369,7 +573,7 @@
                 </thead>
                 <tbody
                   id="tablaProgramaciones"
-                  class="divide-y divide-slate-700"
+                  class="divide-y divide-slate-500/15"
                 ></tbody>
               </table>
             </div>
@@ -377,54 +581,69 @@
         </div>
       </section>
 
-      <hr class="border-slate-800" />
-
-      <!-- MODAL FLOTANTE: HISTORIAL COMPLETO DE RIEGOS Y AHORROS -->
+      <!-- MODAL FLOTANTE: HISTORIAL COMPLETO DE RIEGOS -->
       <div
         id="modalHistorialRiegoCompleto"
         onclick="if (event.target === this) cerrarModalHistorialRiego();"
-        class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+        class="hidden fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       >
-        <div class="bg-slate-800 border border-slate-700 shadow-2xl rounded-2xl w-full max-w-4xl p-5 sm:p-6 space-y-4 relative">
-          <div class="flex items-center justify-between border-b border-slate-700 pb-3">
+        <div
+          class="bg-white text-slate-900 border border-slate-200 shadow-2xl rounded-2xl w-full max-w-4xl p-5 sm:p-6 space-y-4 relative"
+        >
+          <div
+            class="flex items-center justify-between border-b border-slate-200 pb-3"
+          >
             <div>
-              <h3 class="text-base font-bold text-slate-100 flex items-center gap-2">
-                <span>📜</span> Historial Completo de Riegos y Ahorros
+              <h3
+                class="text-base font-bold text-slate-900 flex items-center gap-2"
+              >
+                <span>📜</span> Historial Completo de Riegos
               </h3>
-              <p class="text-xs text-slate-400">Registro cronológico de turnos ejecutados y pospuestos por lluvia</p>
+              <p class="text-xs text-slate-500">
+                Registro cronológico de turnos ejecutados y pospuestos por
+                lluvia
+              </p>
             </div>
             <div class="flex items-center gap-2">
               <button
                 type="button"
                 onclick="cargarHistorialRiego()"
-                class="bg-slate-900 hover:bg-slate-700 border border-slate-700 text-xs px-3 py-1.5 rounded-lg text-slate-300 transition"
+                class="bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-semibold px-3 py-1.5 rounded-lg text-slate-700 transition cursor-pointer"
               >
                 🔄 Actualizar
               </button>
               <button
                 type="button"
                 onclick="cerrarModalHistorialRiego()"
-                class="bg-slate-900 hover:text-rose-400 border border-slate-700 text-xs font-bold px-3 py-1.5 rounded-lg text-slate-300 transition"
+                class="bg-slate-100 hover:bg-rose-50 hover:text-rose-600 border border-slate-300 text-xs font-bold px-3 py-1.5 rounded-lg text-slate-700 transition cursor-pointer"
               >
                 ✕ Cerrar
               </button>
             </div>
           </div>
 
-          <div class="overflow-x-auto max-h-[460px] overflow-y-auto">
-            <table class="w-full text-left text-xs text-slate-300">
-              <thead class="bg-slate-900 text-[11px] text-slate-400 uppercase sticky top-0 z-10">
+          <div
+            class="overflow-x-auto max-h-[460px] overflow-y-auto rounded-xl border border-slate-200"
+          >
+            <table class="w-full text-left text-xs text-slate-700">
+              <thead
+                class="bg-slate-100 text-[11px] font-bold text-slate-600 uppercase sticky top-0 z-10 border-b border-slate-200"
+              >
                 <tr>
-                  <th class="p-3">Campo</th>
-                  <th class="p-3">Origen</th>
-                  <th class="p-3">Resultado</th>
-                  <th class="p-3">Detalle y Ahorro</th>
-                  <th class="p-3">Fecha / Hora</th>
+                  <th class="py-3 px-3.5">Campo</th>
+                  <th class="py-3 px-3.5">Parcela</th>
+                  <th class="py-3 px-3.5">Origen</th>
+                  <th class="py-3 px-3.5">Resultado</th>
+                  <th class="py-3 px-3.5">Detalle</th>
+                  <th class="py-3 px-3.5">Fecha / Hora</th>
                 </tr>
               </thead>
-              <tbody id="tablaHistorialRiego" class="divide-y divide-slate-700/80">
+              <tbody
+                id="tablaHistorialRiego"
+                class="divide-y divide-slate-200 bg-white"
+              >
                 <tr>
-                  <td colspan="5" class="p-6 text-center text-slate-500">
+                  <td colspan="6" class="p-6 text-center text-slate-500">
                     Cargando historial de riegos...
                   </td>
                 </tr>
@@ -436,14 +655,29 @@
 
       <script>
         function abrirModalHistorialRiego() {
+          const mapa = document.getElementById("contenedorMapaRiego");
+          if (mapa) mapa.classList.add("invisible");
+
           const m = document.getElementById("modalHistorialRiegoCompleto");
           if (m) m.classList.remove("hidden");
         }
+
         function cerrarModalHistorialRiego() {
           const m = document.getElementById("modalHistorialRiegoCompleto");
           if (m) m.classList.add("hidden");
+
+          const mapa = document.getElementById("contenedorMapaRiego");
+          if (mapa) mapa.classList.remove("invisible");
+
+          if (
+            typeof mapaRiego !== "undefined" &&
+            mapaRiego &&
+            typeof mapaRiego.invalidateSize === "function"
+          ) {
+            setTimeout(() => mapaRiego.invalidateSize(), 100);
+          }
         }
       </script>
-      </main>
+    </main>
   </body>
 </html>

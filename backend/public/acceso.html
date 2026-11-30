@@ -5,113 +5,486 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ASIR - Acceso a la Plataforma</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script>
+      window.ASIR_GOOGLE_CLIENT_ID =
+        "213360904495-nn9m1es03v63k1h1cmqkvqiaatao3j0v.apps.googleusercontent.com";
+    </script>
+
+    <style>
+      .font-editorial {
+        font-family: "Times New Roman", Times, Georgia, serif;
+      }
+    </style>
   </head>
-  <body class="font-sans min-h-screen flex items-center justify-center p-4 bg-slate-50 text-slate-800">
+  <body
+    class="font-sans min-h-screen flex flex-col justify-between bg-[#060d14] text-white relative overflow-x-hidden pb-8"
+  >
+    <!-- Fondo animado de recopilación: parcelas, diseño 2D/riego y telemetría -->
+    <canvas
+      id="agroCanvas"
+      class="fixed inset-0 w-full h-full pointer-events-none z-0"
+    ></canvas>
     <div
-      class="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 sm:p-8 shadow-sm">
-      <div class="text-center mb-6">
-        <img
-          src="/img/logo-asir.png"
-          alt="Logo ASIR"
-          class="w-[150px] h-[150px] mx-auto rounded-lg object-contain shrink-0"
-        />
-        <h1 class="text-2xl font-extrabold text-slate-800 tracking-wider mt-2">
-          ASIR
-        </h1>
-      </div>
+      class="fixed inset-0 bg-gradient-to-r from-[#050b11]/75 via-[#050b11]/50 to-[#050b11]/75 pointer-events-none z-0"
+    ></div>
 
+    <!-- Contenido principal -->
+    <main
+      class="relative z-10 flex-1 flex items-center justify-center px-6 sm:px-10 lg:px-16 py-10"
+    >
       <div
-        class="flex p-1 rounded-lg mb-6 bg-slate-100 border border-slate-200">
-        <button
-          id="tabLogin" onclick="mostrarForm('login')" class="w-1/2 py-2 text-xs font-bold rounded-md transition bg-[#2CC56A] text-white shadow-sm">
-          Iniciar Sesión
-        </button>
-        <button
-          id="tabRegistro" onclick="mostrarForm('registro')" class="w-1/2 py-2 text-xs font-bold rounded-md transition text-slate-500 hover:text-slate-800">
-          Crear Cuenta
-        </button>
-      </div>
-
-      <div
-        id="msgAlerta"
-        class="hidden mb-4 p-3 rounded-lg text-xs font-semibold text-center"
-      ></div>
-
-      <form id="formLogin" onsubmit="ejecutarLogin(event)" class="space-y-4">
-        <div>
-          <label
-            class="block text-xs font-medium text-slate-600 mb-1">Correo Electrónico</label
-          >
-          <input
-            type="email"
-            id="loginCorreo"
-            required
-            placeholder="demo@asir.com"
-            class="w-full text-sm rounded-lg p-2.5 bg-white border border-slate-300 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#2CC56A] focus:ring-1 focus:ring-[#2CC56A]">
-        </div>
-        <div>
-          <label
-            class="block text-xs font-medium text-slate-600 mb-1">Contraseña</label
-          >
-          <input
-            type="password"
-            id="loginClave"
-            required
-            placeholder="••••••••"
-            class="w-full text-sm rounded-lg p-2.5 bg-white border border-slate-300 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#2CC56A] focus:ring-1 focus:ring-[#2CC56A]">
-        </div>
-        <button
-          type="submit"
-          class="w-full font-bold py-2.5 rounded-lg text-sm transition bg-[#2CC56A] hover:bg-[#24a859] text-white shadow-sm">
-          Ingresar al Panel
-        </button>
-      </form>
-
-      <form
-        id="formRegistro"
-        onsubmit="ejecutarRegistro(event)"
-        class="space-y-4 hidden"
+        class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center"
       >
-        <div>
-          <label
-            class="block text-xs font-medium text-slate-600 mb-1">Nombre Completo</label
+        <!-- Izquierda: Logo transparente, Bienvenidos y frase -->
+        <div class="lg:col-span-6 space-y-5">
+          <div class="flex items-center gap-3">
+            <img
+              src="/img/logo-asir.png"
+              alt="Logo ASIR"
+              class="w-12 h-12 rounded-lg object-contain shrink-0"
+            />
+            <div>
+              <span
+                class="font-editorial text-lg font-bold tracking-wide text-white block leading-none"
+              >
+                ASIR
+              </span>
+              <span class="font-editorial text-xs text-slate-300 tracking-wide">
+                Agro sin riesgo
+              </span>
+            </div>
+          </div>
+
+          <h1
+            class="text-4xl sm:text-5xl xl:text-6xl font-extrabold tracking-tight text-white leading-[1.08] drop-shadow"
           >
-          <input
-            type="text"
-            id="regNombre"
-            required
-            placeholder="Juan Pérez"
-            class="w-full text-sm rounded-lg p-2.5 bg-white border border-slate-300 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#2CC56A] focus:ring-1 focus:ring-[#2CC56A]">
-        </div>
-        <div>
-          <label
-            class="block text-xs font-medium text-slate-600 mb-1">Correo Electrónico</label
+            Bienvenidos
+          </h1>
+
+          <p
+            class="text-sm sm:text-base text-slate-200/90 max-w-md leading-relaxed drop-shadow"
           >
-          <input
-            type="email"
-            id="regCorreo"
-            required
-            placeholder="tu@campo.com"
-            class="w-full text-sm rounded-lg p-2.5 bg-white border border-slate-300 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#2CC56A] focus:ring-1 focus:ring-[#2CC56A]">
+            Monitorea tus parcelas, optimiza el riego tecnificado y toma
+            decisiones agrícolas con datos claros en cada campaña.
+          </p>
         </div>
-        <div>
-          <label
-            class="block text-xs font-medium text-slate-600 mb-1">Contraseña</label
+
+        <!-- Derecha: Bloque de acceso -->
+        <div class="lg:col-span-6 w-full max-w-[380px] lg:ml-auto">
+          <h2
+            id="tituloAcceso"
+            class="text-2xl sm:text-3xl font-bold text-white tracking-tight mb-4"
           >
-          <input
-            type="password"
-            id="regClave"
-            required
-            placeholder="••••••••"
-            class="w-full text-sm rounded-lg p-2.5 bg-white border border-slate-300 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#2CC56A] focus:ring-1 focus:ring-[#2CC56A]">
+            Iniciar sesión
+          </h2>
+
+          <div
+            id="msgAlerta"
+            class="hidden mb-4 p-3 rounded-sm text-xs font-semibold text-center"
+          ></div>
+
+          <form
+            id="formLogin"
+            onsubmit="ejecutarLogin(event)"
+            class="space-y-3.5"
+          >
+            <div>
+              <label class="block text-xs font-medium text-slate-200 mb-1"
+                >Correo electrónico</label
+              >
+              <input
+                type="email"
+                id="loginCorreo"
+                required
+                placeholder="demo@asir.com"
+                class="w-full text-sm rounded-sm px-3 py-2 bg-white text-slate-900 placeholder-slate-400 border border-white/80 focus:outline-none focus:border-[#2CC56A] focus:ring-2 focus:ring-[#2CC56A]/40"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-200 mb-1"
+                >Contraseña</label
+              >
+              <input
+                type="password"
+                id="loginClave"
+                required
+                placeholder="••••••••"
+                class="w-full text-sm rounded-sm px-3 py-2 bg-white text-slate-900 placeholder-slate-400 border border-white/80 focus:outline-none focus:border-[#2CC56A] focus:ring-2 focus:ring-[#2CC56A]/40"
+              />
+            </div>
+
+            <div
+              class="flex items-center justify-between text-xs text-slate-200"
+            >
+              <label
+                class="inline-flex items-center gap-2 cursor-pointer select-none"
+              >
+                <input
+                  type="checkbox"
+                  class="w-3.5 h-3.5 rounded-none accent-[#2CC56A]"
+                />
+                <span>Recordar sesión</span>
+              </label>
+            </div>
+
+            <div>
+              <button
+                type="submit"
+                class="w-full sm:w-auto font-bold px-5 py-2 rounded-sm text-sm transition bg-[#2CC56A] hover:bg-[#24a859] text-white shadow cursor-pointer"
+              >
+                Ingresar ahora
+              </button>
+            </div>
+
+            <div class="pt-0.5 space-y-2.5">
+              <div class="flex items-center gap-3">
+                <span class="h-px flex-1 bg-white/20"></span>
+                <span
+                  class="text-[11px] font-bold tracking-wider text-slate-300 uppercase"
+                >
+                  OR
+                </span>
+                <span class="h-px flex-1 bg-white/20"></span>
+              </div>
+
+              <!-- Botón oficial de Google -->
+              <div id="btnGoogleOficial" class="flex justify-center"></div>
+            </div>
+
+            <div class="pt-1">
+              <button
+                id="btnIrRegistro"
+                type="button"
+                class="text-xs text-slate-200 hover:text-white underline underline-offset-4 cursor-pointer"
+              >
+                ¿Aún no tienes cuenta? Regístrate aquí
+              </button>
+            </div>
+
+            <p class="text-[11px] text-slate-300/85 leading-relaxed pt-1.5">
+              Al continuar, confirmas que aceptas nuestros
+              <a
+                href="#"
+                onclick="event.preventDefault()"
+                class="underline hover:text-white"
+                >Términos de servicio</a
+              >
+              y nuestra
+              <a
+                href="#"
+                onclick="event.preventDefault()"
+                class="underline hover:text-white"
+                >Política de privacidad</a
+              >.
+            </p>
+          </form>
+
+          <form
+            id="formRegistro"
+            onsubmit="ejecutarRegistro(event)"
+            class="space-y-3.5 hidden"
+          >
+            <div>
+              <label class="block text-xs font-medium text-slate-200 mb-1"
+                >Nombre completo</label
+              >
+              <input
+                type="text"
+                id="regNombre"
+                required
+                placeholder="Juan Pérez"
+                class="w-full text-sm rounded-sm px-3 py-2 bg-white text-slate-900 placeholder-slate-400 border border-white/80 focus:outline-none focus:border-[#2CC56A] focus:ring-2 focus:ring-[#2CC56A]/40"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-200 mb-1"
+                >Correo electrónico</label
+              >
+              <input
+                type="email"
+                id="regCorreo"
+                required
+                placeholder="tu@campo.com"
+                class="w-full text-sm rounded-sm px-3 py-2 bg-white text-slate-900 placeholder-slate-400 border border-white/80 focus:outline-none focus:border-[#2CC56A] focus:ring-2 focus:ring-[#2CC56A]/40"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-200 mb-1"
+                >Contraseña</label
+              >
+              <input
+                type="password"
+                id="regClave"
+                required
+                placeholder="••••••••"
+                class="w-full text-sm rounded-sm px-3 py-2 bg-white text-slate-900 placeholder-slate-400 border border-white/80 focus:outline-none focus:border-[#2CC56A] focus:ring-2 focus:ring-[#2CC56A]/40"
+              />
+            </div>
+
+            <div>
+              <button
+                type="submit"
+                class="font-bold px-5 py-2 rounded-sm text-sm transition bg-[#2CC56A] hover:bg-[#24a859] text-white shadow cursor-pointer"
+              >
+                Crear cuenta
+              </button>
+            </div>
+
+            <div class="pt-1">
+              <button
+                id="btnIrLogin"
+                type="button"
+                class="text-xs text-slate-200 hover:text-white underline underline-offset-4 cursor-pointer"
+              >
+                ¿Ya tienes una cuenta? Inicia sesión
+              </button>
+            </div>
+          </form>
+
+          <!-- Redes sociales -->
+          <div
+            class="flex items-center gap-4 pt-4 mt-4 border-t border-white/15 text-slate-200"
+          >
+            <span class="text-[11px] text-slate-300">Síguenos:</span>
+            <a
+              href="#"
+              onclick="event.preventDefault()"
+              aria-label="Facebook"
+              class="hover:text-[#2CC56A] transition"
+            >
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                <path
+                  d="M13.5 9H16V6h-2.5C11.57 6 10 7.57 10 9.5V11H8v3h2v7h3v-7h2.2l.8-3H13V9.5c0-.28.22-.5.5-.5z"
+                />
+              </svg>
+            </a>
+            <a
+              href="#"
+              onclick="event.preventDefault()"
+              aria-label="X / Twitter"
+              class="hover:text-[#2CC56A] transition"
+            >
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                <path
+                  d="M21.5 6.6c-.7.3-1.4.5-2.2.6.8-.5 1.4-1.2 1.7-2.1-.7.4-1.5.8-2.4.9-.7-.7-1.7-1.2-2.8-1.2-2.1 0-3.8 1.7-3.8 3.8 0 .3 0 .6.1.9-3.2-.2-6-1.7-7.9-4-.3.6-.5 1.2-.5 1.9 0 1.3.7 2.5 1.7 3.2-.6 0-1.2-.2-1.7-.5v.1c0 1.8 1.3 3.4 3.1 3.7-.3.1-.7.1-1 .1-.2 0-.5 0-.7-.1.5 1.5 1.9 2.6 3.6 2.7-1.3 1-3 1.7-4.8 1.7-.3 0-.6 0-.9-.1 1.7 1.1 3.7 1.7 5.9 1.7 7.1 0 11-5.9 11-11v-.5c.8-.5 1.4-1.2 1.9-2z"
+                />
+              </svg>
+            </a>
+            <a
+              href="#"
+              onclick="event.preventDefault()"
+              aria-label="Instagram"
+              class="hover:text-[#2CC56A] transition"
+            >
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                <path
+                  d="M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2zm-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.39 5.61 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.61 18.39 4 16.4 4H7.6zm9.65 1.5a1.25 1.25 0 0 1 1.25 1.25A1.25 1.25 0 0 1 17.25 8 1.25 1.25 0 0 1 16 6.75a1.25 1.25 0 0 1 1.25-1.25zM12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3z"
+                />
+              </svg>
+            </a>
+            <a
+              href="#"
+              onclick="event.preventDefault()"
+              aria-label="YouTube"
+              class="hover:text-[#2CC56A] transition"
+            >
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                <path
+                  d="M21.6 7.2a3 3 0 0 0-2.1-2.1C17.6 4.6 12 4.6 12 4.6s-5.6 0-7.5.5A3 3 0 0 0 2.4 7.2 31.4 31.4 0 0 0 2 12a31.4 31.4 0 0 0 .4 4.8 3 3 0 0 0 2.1 2.1c1.9.5 7.5.5 7.5.5s5.6 0 7.5-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 22 12a31.4 31.4 0 0 0-.4-4.8zM10 15V9l5.2 3-5.2 3z"
+                />
+              </svg>
+            </a>
+          </div>
         </div>
-        <button
-          type="submit"
-          class="w-full font-bold py-2.5 rounded-lg text-sm transition bg-[#2CC56A] hover:bg-[#24a859] text-white shadow-sm">
-          Registrar Mi Cuenta
-        </button>
-      </form>
-    </div>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer
+      class="fixed bottom-0 inset-x-0 h-8 bg-[#05080c]/95 border-t border-slate-800/90 text-slate-200 text-[11px] flex items-center justify-center px-4 z-20 tracking-wide"
+    >
+      ASIR — Agro Sin Riesgo · Monitoreo Agrícola Inteligente y Riego
+      Tecnificado
+    </footer>
+
+    <script>
+      (function configurarCambioFormularios() {
+        const formLogin = document.getElementById("formLogin");
+        const formRegistro = document.getElementById("formRegistro");
+        const tituloAcceso = document.getElementById("tituloAcceso");
+        const btnIrRegistro = document.getElementById("btnIrRegistro");
+        const btnIrLogin = document.getElementById("btnIrLogin");
+        const msgAlerta = document.getElementById("msgAlerta");
+
+        function alternar(modo) {
+          if (msgAlerta) msgAlerta.classList.add("hidden");
+
+          const esRegistro = modo === "registro";
+          formLogin?.classList.toggle("hidden", esRegistro);
+          formRegistro?.classList.toggle("hidden", !esRegistro);
+
+          if (tituloAcceso) {
+            tituloAcceso.textContent = esRegistro
+              ? "Crear cuenta"
+              : "Iniciar sesión";
+          }
+        }
+
+        btnIrRegistro?.addEventListener("click", () => alternar("registro"));
+        btnIrLogin?.addEventListener("click", () => alternar("login"));
+      })();
+
+      (function iniciarRecopilacionAgro() {
+        const canvas = document.getElementById("agroCanvas");
+        if (!canvas) return;
+
+        const ctx = canvas.getContext("2d");
+        let width = 0;
+        let height = 0;
+        let tick = 0;
+
+        const parcelas = [
+          {
+            rx: 0.08,
+            ry: 0.14,
+            rw: 0.24,
+            rh: 0.24,
+            humedad: "60.2%",
+            riego: true,
+          },
+          {
+            rx: 0.36,
+            ry: 0.14,
+            rw: 0.26,
+            rh: 0.24,
+            humedad: "48.5%",
+            riego: false,
+          },
+          {
+            rx: 0.66,
+            ry: 0.14,
+            rw: 0.26,
+            rh: 0.24,
+            humedad: "52.0%",
+            riego: true,
+          },
+          {
+            rx: 0.08,
+            ry: 0.44,
+            rw: 0.38,
+            rh: 0.24,
+            humedad: "56.4%",
+            riego: false,
+          },
+          {
+            rx: 0.5,
+            ry: 0.44,
+            rw: 0.42,
+            rh: 0.24,
+            humedad: "63.1%",
+            riego: true,
+          },
+        ];
+
+        function redimensionar() {
+          width = canvas.width = window.innerWidth;
+          height = canvas.height = window.innerHeight;
+        }
+
+        window.addEventListener("resize", redimensionar);
+        redimensionar();
+
+        function dibujarCuadricula() {
+          const step = 36;
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.06)";
+          ctx.lineWidth = 1;
+
+          for (let x = 0; x < width; x += step) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, height);
+            ctx.stroke();
+          }
+
+          for (let y = 0; y < height; y += step) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(width, y);
+            ctx.stroke();
+          }
+        }
+
+        function dibujarParcelas() {
+          parcelas.forEach((p, idx) => {
+            const x = width * p.rx;
+            const y = height * p.ry;
+            const w = width * p.rw;
+            const h = height * p.rh;
+            const pulso = (Math.sin(tick * 2 + idx) + 1) * 0.5;
+
+            ctx.fillStyle = p.riego
+              ? `rgba(44, 197, 106, ${0.07 + pulso * 0.05})`
+              : "rgba(56, 189, 248, 0.05)";
+            ctx.strokeStyle = p.riego
+              ? "rgba(44, 197, 106, 0.35)"
+              : "rgba(56, 189, 248, 0.25)";
+            ctx.lineWidth = 1.4;
+
+            ctx.beginPath();
+            ctx.roundRect(x, y, w, h, 10);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.setLineDash([6, 6]);
+            ctx.lineDashOffset = -tick * 24;
+            ctx.moveTo(x + 12, y + h * 0.65);
+            ctx.lineTo(x + w - 12, y + h * 0.65);
+            ctx.strokeStyle = p.riego
+              ? "rgba(56, 189, 248, 0.42)"
+              : "rgba(148, 163, 184, 0.2)";
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = "rgba(226, 232, 240, 0.65)";
+            ctx.font = "600 11px sans-serif";
+            ctx.fillText(`Sector ${idx + 1} · ${p.humedad}`, x + 12, y + 20);
+          });
+        }
+
+        function dibujarOnda() {
+          ctx.beginPath();
+          for (let x = 0; x <= width; x += 16) {
+            const y =
+              height * 0.8 +
+              Math.sin(x * 0.007 + tick) * 16 +
+              Math.cos(x * 0.003 - tick * 0.6) * 8;
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = "rgba(44, 197, 106, 0.22)";
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
+
+        function dibujar() {
+          tick += 0.016;
+          ctx.clearRect(0, 0, width, height);
+
+          dibujarCuadricula();
+          dibujarParcelas();
+          dibujarOnda();
+
+          requestAnimationFrame(dibujar);
+        }
+
+        dibujar();
+      })();
+    </script>
     <script src="/js/acceso.js"></script>
   </body>
 </html>

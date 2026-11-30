@@ -4,6 +4,10 @@ const mysql = require("mysql2");
 const https = require("https");
 require("dotenv").config();
 
+const GOOGLE_CLIENT_ID =
+  process.env.GOOGLE_CLIENT_ID ||
+  "213360904495-nn9m1es03v63k1h1cmqkvqiaatao3j0v.apps.googleusercontent.com";
+
 const app = express();
 const PORT = process.env.PORT || 4000;
 
@@ -296,11 +300,17 @@ app.post("/api/auth/google", async (req, res) => {
         .json({ error: "No se pudo verificar el correo de Google." });
     }
 
-    const correo = info.email.trim();
+    if (info.aud && info.aud !== GOOGLE_CLIENT_ID) {
+      return res.status(401).json({
+        error: "El token de Google no corresponde a esta aplicación.",
+      });
+    }
+
+    const correo = info.email.trim().toLowerCase();
     const nombre = (info.name || correo.split("@")[0]).trim();
 
     db.query(
-      "SELECT id, nombre, correo, rol FROM usuarios WHERE correo = ? LIMIT 1",
+      "SELECT id, nombre, correo, rol FROM usuarios WHERE LOWER(correo) = ? LIMIT 1",
       [correo],
       (err, resultados) => {
         if (err) {
@@ -643,9 +653,8 @@ app.get("/api/parcelas", (req, res) => {
       GROUP_CONCAT(DISTINCT d.codigo ORDER BY d.id ASC SEPARATOR ',') AS lista_macs
     FROM parcelas p
     LEFT JOIN campos cm ON cm.id = p.id_campo
-   LEFT JOIN cultivos c ON c.parcela_id = p.id
+    LEFT JOIN cultivos c ON c.parcela_id = p.id
     LEFT JOIN dispositivos d ON d.parcela_id = p.id
-   
     ${filtroSQL}
     GROUP BY p.id, p.id_campo, cm.nombre, p.campo_general, p.nombre, p.umbral_humedad, p.modo_riego, p.latitud, p.longitud, p.poligono_json, p.area_m2
     ORDER BY COALESCE(cm.nombre, p.campo_general) ASC, p.id ASC
@@ -1085,11 +1094,11 @@ function verificarConflictoHorario(
   const qExistentes = `
     SELECT 
       id, 
-      dias_semana, 
+      frecuencia AS dias_semana, 
       TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio, 
       duracion_minutos
     FROM programaciones_riego
-    WHERE id_parcela = ? AND activo = 1
+    WHERE parcela_id = ? AND activo = 1
   `;
 
   db.query(qExistentes, [idParcela], (err, rows) => {
@@ -1109,7 +1118,6 @@ function verificarConflictoHorario(
       const iniExist = horaATotalMinutos(row.hora_inicio);
       const finExist = iniExist + (parseInt(row.duracion_minutos, 10) || 15);
 
-      // Solapamiento de intervalos [iniNuevo, finNuevo) y [iniExist, finExist)
       if (iniNuevo < finExist && iniExist < finNuevo) {
         return callback(null, {
           id_conflicto: row.id,
@@ -1126,107 +1134,144 @@ function verificarConflictoHorario(
 }
 
 app.get("/api/riego/programaciones", (req, res) => {
-  const { id_usuario } = req.query;
-  let filtro = "";
+  const { id_parcela, id_usuario } = req.query;
+  const condiciones = [];
   const params = [];
 
+  if (id_parcela) {
+    condiciones.push("pr.parcela_id = ?");
+    params.push(id_parcela);
+  }
+
   if (id_usuario) {
-    filtro = " WHERE p.id_usuario = ? ";
+    condiciones.push("p.id_usuario = ?");
     params.push(id_usuario);
   }
+
+  const whereSql =
+    condiciones.length > 0 ? `WHERE ${condiciones.join(" AND ")}` : "";
 
   const query = `
     SELECT 
       pr.id,
-      pr.id_parcela,
+      pr.parcela_id AS id_parcela,
       p.nombre AS parcela,
-      pr.dias_semana,
+      COALESCE(pr.frecuencia, 'L,X,V') AS dias_semana,
       TIME_FORMAT(pr.hora_inicio, '%H:%i') AS hora_inicio,
       pr.duracion_minutos,
       pr.activo
     FROM programaciones_riego pr
-    JOIN parcelas p ON pr.id_parcela = p.id
-    ${filtro}
-    ORDER BY p.id ASC, pr.hora_inicio ASC
+    JOIN parcelas p ON pr.parcela_id = p.id
+    ${whereSql}
+    ORDER BY pr.id DESC, p.id ASC, pr.hora_inicio ASC
   `;
 
-  db.query(query, params, (err, resultados) => {
+  db.query(query, params, (err, rows) => {
     if (err) {
-      console.error("❌ Error al consultar programaciones:", err);
-      return res.status(500).json({ error: "Error al cargar programaciones" });
+      console.error("❌ Error consultando programaciones de riego:", err);
+      return res
+        .status(500)
+        .json({ error: "Error consultando programaciones de riego" });
     }
-    res.json(resultados);
+    res.json(rows);
   });
 });
 
 app.post("/api/riego/programaciones", (req, res) => {
   const { id_parcela, dias_semana, hora_inicio, duracion_minutos } = req.body;
+  const duracion = parseInt(duracion_minutos, 10) || 15;
 
   if (!id_parcela || !dias_semana || !hora_inicio) {
     return res.status(400).json({
-      error: "Parcela, días de la semana y hora de inicio son obligatorios.",
+      error: "Faltan datos obligatorios (parcela, días o hora de inicio)",
     });
   }
 
-  const duracion = Math.min(
-    240,
-    Math.max(1, parseInt(duracion_minutos, 10) || 15),
-  );
+  const qExistentes = `
+    SELECT 
+      id, 
+      frecuencia AS dias_semana, 
+      TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio, 
+      duracion_minutos
+    FROM programaciones_riego
+    WHERE parcela_id = ? AND activo = 1
+  `;
 
-  verificarConflictoHorario(
-    id_parcela,
-    dias_semana,
-    hora_inicio,
-    duracion,
-    null,
-    (errConf, conflicto) => {
-      if (errConf) {
-        return res
-          .status(500)
-          .json({ error: "Error validando disponibilidad horaria" });
-      }
+  db.query(qExistentes, [id_parcela], (errCheck, existentes) => {
+    if (errCheck) {
+      console.error("❌ Error validando disponibilidad horaria:", errCheck);
+      return res
+        .status(500)
+        .json({ error: "Error validando disponibilidad horaria" });
+    }
 
-      if (conflicto) {
+    const aMin = (h) => {
+      const [hh, mm] = String(h || "00:00")
+        .split(":")
+        .map(Number);
+      return (isNaN(hh) ? 0 : hh) * 60 + (isNaN(mm) ? 0 : mm);
+    };
+
+    const iniNuevo = aMin(hora_inicio);
+    const finNuevo = iniNuevo + duracion;
+    const diasNuevos = String(dias_semana)
+      .split(",")
+      .map((d) => d.trim())
+      .filter(Boolean);
+
+    for (const h of existentes || []) {
+      const diasExist = String(h.dias_semana || "")
+        .split(",")
+        .map((d) => d.trim())
+        .filter(Boolean);
+
+      const enComun = diasNuevos.filter((d) => diasExist.includes(d));
+      if (enComun.length === 0) continue;
+
+      const iniExist = aMin(h.hora_inicio);
+      const finExist = iniExist + (parseInt(h.duracion_minutos, 10) || 15);
+
+      if (iniNuevo < finExist && iniExist < finNuevo) {
         return res.status(409).json({
-          error: `Horario repetido o superpuesto en ${conflicto.dias_comunes.join(", ")}: ya existe un turno de ${conflicto.hora_inicio} a ${conflicto.hora_fin} (${conflicto.duracion_minutos} min) en esta parcela.`,
-          conflicto,
+          error: `Conflicto de horario en ${enComun.join(", ")}: ya existe un turno a las ${h.hora_inicio} (${h.duracion_minutos} min).`,
+          conflicto: { id_conflicto: h.id },
         });
       }
+    }
 
-      const query = `
-        INSERT INTO programaciones_riego (id_parcela, dias_semana, hora_inicio, duracion_minutos, activo)
-        VALUES (?, ?, ?, ?, 1)
-      `;
+    const query = `
+      INSERT INTO programaciones_riego (parcela_id, frecuencia, hora_inicio, duracion_minutos, activo)
+      VALUES (?, ?, ?, ?, 1)
+    `;
 
-      db.query(
-        query,
-        [id_parcela, dias_semana, hora_inicio, duracion],
-        (err, result) => {
-          if (err) {
-            console.error("❌ Error al guardar programación:", err);
-            return res
-              .status(500)
-              .json({ error: "Error al guardar programación de riego" });
-          }
+    db.query(
+      query,
+      [id_parcela, dias_semana, hora_inicio, duracion],
+      (err, result) => {
+        if (err) {
+          console.error("❌ Error al guardar programación:", err);
+          return res
+            .status(500)
+            .json({ error: "Error al guardar programación de riego" });
+        }
 
-          db.query(
-            "INSERT INTO historial_riego (id_parcela, origen, accion, detalle) VALUES (?, 'CRONOGRAMA', 'HORARIO CREADO', ?)",
-            [
-              id_parcela,
-              `Días: ${dias_semana} | Inicio: ${hora_inicio} (${duracion} min)`,
-            ],
-            () => {},
-          );
+        db.query(
+          "INSERT INTO historial_riego (parcela_id, origen, accion, detalle) VALUES (?, 'CRONOGRAMA', 'HORARIO CREADO', ?)",
+          [
+            id_parcela,
+            `Días: ${dias_semana} | Inicio: ${hora_inicio} (${duracion} min)`,
+          ],
+          () => {},
+        );
 
-          res.status(201).json({
-            ok: true,
-            id: result.insertId,
-            mensaje: "Programación de riego registrada.",
-          });
-        },
-      );
-    },
-  );
+        res.status(201).json({
+          ok: true,
+          id: result.insertId,
+          mensaje: "Programación de riego registrada.",
+        });
+      },
+    );
+  });
 });
 
 app.put("/api/riego/programaciones/:id", (req, res) => {
@@ -1266,7 +1311,7 @@ app.put("/api/riego/programaciones/:id", (req, res) => {
 
       const query = `
         UPDATE programaciones_riego 
-        SET id_parcela = ?, dias_semana = ?, hora_inicio = ?, duracion_minutos = ?
+        SET parcela_id = ?, frecuencia = ?, hora_inicio = ?, duracion_minutos = ?
         WHERE id = ?
       `;
 
@@ -1282,7 +1327,7 @@ app.put("/api/riego/programaciones/:id", (req, res) => {
           }
 
           db.query(
-            "INSERT INTO historial_riego (id_parcela, origen, accion, detalle) VALUES (?, 'CRONOGRAMA', 'HORARIO EDITADO', ?)",
+            "INSERT INTO historial_riego (parcela_id, origen, accion, detalle) VALUES (?, 'CRONOGRAMA', 'HORARIO EDITADO', ?)",
             [
               id_parcela,
               `Días: ${dias_semana} | Inicio: ${hora_inicio} (${duracion} min)`,
@@ -1318,7 +1363,7 @@ app.put("/api/riego/programaciones/:id/estado", (req, res) => {
   }
 
   db.query(
-    "SELECT id_parcela, dias_semana, TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio, duracion_minutos FROM programaciones_riego WHERE id = ? LIMIT 1",
+    "SELECT parcela_id AS id_parcela, frecuencia AS dias_semana, TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio, duracion_minutos FROM programaciones_riego WHERE id = ? LIMIT 1",
     [id],
     (errSel, rows) => {
       if (errSel || rows.length === 0) {
@@ -1387,16 +1432,22 @@ app.get("/api/riego/historial", (req, res) => {
   const query = `
     SELECT 
       h.id,
-      h.id_parcela,
+      h.parcela_id AS id_parcela,
       p.nombre AS parcela,
-      h.origen,
-      h.accion,
-      h.detalle,
-      h.fecha_registro
+      CASE
+        WHEN h.programacion_id IS NOT NULL THEN 'PROGRAMADO'
+        ELSE 'CONTROL_RIEGO'
+      END AS origen,
+      UPPER(COALESCE(h.estado, 'REGISTRADO')) AS accion,
+      CONCAT(
+        'Duración: ', COALESCE(h.duracion_minutos, 0), ' min',
+        ' • Volumen: ', COALESCE(h.litros, 0), ' L'
+      ) AS detalle,
+      h.ejecutado_en AS fecha_registro
     FROM historial_riego h
-    JOIN parcelas p ON h.id_parcela = p.id
+    JOIN parcelas p ON h.parcela_id = p.id
     ${filtro}
-    ORDER BY h.fecha_registro DESC
+    ORDER BY h.ejecutado_en DESC
     LIMIT 40
   `;
 
@@ -1668,32 +1719,39 @@ async function obtenerPronosticoParcela(latRaw, lonRaw) {
   const urlClima =
     "https://api.open-meteo.com/v1/forecast?" + paramsClima.toString();
 
-  const [rawClima, ubicacion] = await Promise.all([
-    obtenerTextoHttps(urlClima),
-    obtenerUbicacionGeografica(lat, lon),
-  ]);
+  try {
+    const [rawClima, ubicacion] = await Promise.all([
+      obtenerTextoHttps(urlClima),
+      obtenerUbicacionGeografica(lat, lon),
+    ]);
 
-  const clima = JSON.parse(rawClima);
-  const { ultimas_12h, proximas_24h, microclima } =
-    analizarSeriesHorarias(clima);
-  const pronostico_6h = analizarLluviaProximas6h(proximas_24h);
+    const clima = JSON.parse(rawClima);
+    const { ultimas_12h, proximas_24h, microclima } =
+      analizarSeriesHorarias(clima);
+    const pronostico_6h = analizarLluviaProximas6h(proximas_24h);
 
-  const payload = {
-    coordenadas: { lat, lon },
-    ubicacion,
-    clima,
-    ultimas_12h,
-    proximas_24h,
-    pronostico_6h,
-    microclima,
-  };
+    const payload = {
+      coordenadas: { lat, lon },
+      ubicacion,
+      clima,
+      ultimas_12h,
+      proximas_24h,
+      pronostico_6h,
+      microclima,
+    };
 
-  cachePronosticoOpenMeteo.set(claveCache, {
-    ts: Date.now(),
-    payload,
-  });
+    cachePronosticoOpenMeteo.set(claveCache, {
+      ts: Date.now(),
+      payload,
+    });
 
-  return payload;
+    return payload;
+  } catch (err) {
+    if (enCache?.payload) {
+      return enCache.payload;
+    }
+    throw err;
+  }
 }
 
 // Consulta directa de clima por coordenadas (GPS del cliente, clic en mapa o búsqueda)
@@ -1769,17 +1827,17 @@ app.get("/api/alertas-agro/:id_usuario", (req, res) => {
       (
         SELECT t.humedad_suelo
         FROM datos_telemetria t
-        JOIN dispositivos d2 ON t.id_dispositivo = d2.id
+        JOIN dispositivos d2 ON t.dispositivo_id = d2.id
         WHERE d2.parcela_id = p.id
-        ORDER BY t.fecha_registro DESC
+        ORDER BY t.registrado_en DESC
         LIMIT 1
       ) AS ultima_humedad_suelo,
       (
         SELECT t.temperatura
         FROM datos_telemetria t
-        JOIN dispositivos d2 ON t.id_dispositivo = d2.id
+        JOIN dispositivos d2 ON t.dispositivo_id = d2.id
         WHERE d2.parcela_id = p.id
-        ORDER BY t.fecha_registro DESC
+        ORDER BY t.registrado_en DESC
         LIMIT 1
       ) AS ultima_temp_sensor
     FROM parcelas p
@@ -1953,7 +2011,6 @@ app.post("/api/telemetria", (req, res) => {
       modo_riego,
       latitud,
       longitud,
-      area_m2,
     } = resultados[0];
     const umbralBase =
       umbral_humedad !== null ? parseFloat(umbral_humedad) : 35.0;
@@ -2256,6 +2313,7 @@ app.get("/api/telemetria", (req, res) => {
     res.json(resultados);
   });
 });
+
 // ==========================================
 // DISEÑADOR DE INGENIERÍA 2D Y ORTOFOTO
 // ==========================================
@@ -2399,6 +2457,17 @@ app.get("/", (req, res) => {
   res.redirect("/acceso.html");
 });
 
+function esUrlHttpValida(valor) {
+  const texto = String(valor || "").trim();
+  if (!/^https?:\/\/\S+/i.test(texto)) return false;
+  try {
+    const parsed = new URL(texto);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch (_) {
+    return false;
+  }
+}
+
 function obtenerTextoHttps(url, redirecciones = 0) {
   return new Promise((resolve, reject) => {
     if (redirecciones > 4) return reject(new Error("Demasiadas redirecciones"));
@@ -2421,9 +2490,8 @@ function obtenerTextoHttps(url, redirecciones = 0) {
             resp.statusCode < 400 &&
             resp.headers.location
           ) {
-            return resolve(
-              obtenerTextoHttps(resp.headers.location, redirecciones + 1),
-            );
+            const siguienteUrl = new URL(resp.headers.location, url).toString();
+            return resolve(obtenerTextoHttps(siguienteUrl, redirecciones + 1));
           }
           if (resp.statusCode !== 200) {
             return reject(new Error("HTTP " + resp.statusCode));
@@ -2442,16 +2510,21 @@ function obtenerTextoHttps(url, redirecciones = 0) {
   });
 }
 
-function limpiarTextoXml(str) {
+function decodificarEntidadesBasicas(str) {
   if (!str) return "";
-  return str
+  return String(str)
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&/g, "&")
     .replace(/</g, "<")
     .replace(/>/g, ">")
     .replace(/"/g, '"')
     .replace(/'/g, "'")
-    .replace(/ /g, " ")
+    .replace(/ /g, " ");
+}
+
+function limpiarTextoXml(str) {
+  if (!str) return "";
+  return decodificarEntidadesBasicas(str)
     .replace(/<[^>]*>?/g, " ")
     .replace(/href\s*=\s*["'][^"']*["']?/gi, "")
     .replace(/https?:\/\/\S+/g, "")
@@ -2497,7 +2570,7 @@ function obtenerNoticiasRespaldo() {
       fuente: "Guía Agroclimática",
       categoria: "Clima y Cultivos",
       fecha: hoy,
-      enlace: "https://www.gob.pe/midagri",
+      enlace: "https://www.senamhi.gob.pe/?p=pronostico-meteorologico",
       imagen: imgs[1],
     },
     {
@@ -2508,7 +2581,7 @@ function obtenerNoticiasRespaldo() {
       fuente: "Sanidad Agraria",
       categoria: "Prevención Climática",
       fecha: hoy,
-      enlace: "https://www.senamhi.gob.pe/",
+      enlace: "https://www.senamhi.gob.pe/?p=avisos-meteorologicos",
       imagen: imgs[2],
     },
     {
@@ -2541,7 +2614,7 @@ function obtenerNoticiasRespaldo() {
       fuente: "AgroNegocios",
       categoria: "Mercado Agrícola",
       fecha: hoy,
-      enlace: "https://www.gob.pe/midagri",
+      enlace: "https://www.gob.pe/senasa",
       imagen: imgs[5],
     },
     {
@@ -2552,7 +2625,7 @@ function obtenerNoticiasRespaldo() {
       fuente: "Ingeniería Agrícola",
       categoria: "Infraestructura",
       fecha: hoy,
-      enlace: "https://www.gob.pe/midagri",
+      enlace: "https://www.gob.pe/serfor",
       imagen: imgs[6],
     },
   ];
@@ -2577,6 +2650,23 @@ async function descargarNoticiasRssAgro() {
   const imgs = obtenerImagenesRespaldoAgro();
   const noticias = [];
   const titulosVistos = new Set();
+  const enlacesVistos = new Set();
+
+  const extraerLinkItem = (itemXml) => {
+    const matchTag = itemXml.match(/<link(?:\s[^>]*)?>([\s\S]*?)<\/link>/i);
+    if (matchTag && matchTag[1]) {
+      const candidato = decodificarEntidadesBasicas(matchTag[1]).trim();
+      if (esUrlHttpValida(candidato)) return candidato;
+    }
+    const matchSelfClosing = itemXml.match(
+      /<link\s*\/?>\s*(https?:\/\/[^\s<]+)/i,
+    );
+    if (matchSelfClosing && matchSelfClosing[1]) {
+      const candidato = decodificarEntidadesBasicas(matchSelfClosing[1]).trim();
+      if (esUrlHttpValida(candidato)) return candidato;
+    }
+    return "";
+  };
 
   for (const feed of feeds) {
     try {
@@ -2586,7 +2676,6 @@ async function descargarNoticiasRssAgro() {
       for (const itemXml of items.slice(0, 4)) {
         const tituloRaw = (itemXml.match(/<title>([\s\S]*?)<\/title>/) ||
           [])[1];
-        const linkRaw = (itemXml.match(/<link>([\s\S]*?)<\/link>/) || [])[1];
         const descRaw = (itemXml.match(
           /<description>([\s\S]*?)<\/description>/,
         ) || [])[1];
@@ -2597,11 +2686,16 @@ async function descargarNoticiasRssAgro() {
 
         const titulo = limpiarTextoXml(tituloRaw).replace(/\s+-\s+[^-]+$/, "");
         if (!titulo || titulosVistos.has(titulo.toLowerCase())) continue;
-        titulosVistos.add(titulo.toLowerCase());
 
-        const enlace = (linkRaw || "")
-          .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-          .trim();
+        const enlace = extraerLinkItem(itemXml);
+        if (!esUrlHttpValida(enlace)) continue;
+
+        const claveEnlace = enlace.toLowerCase();
+        if (enlacesVistos.has(claveEnlace)) continue;
+
+        titulosVistos.add(titulo.toLowerCase());
+        enlacesVistos.add(claveEnlace);
+
         let fuente = limpiarTextoXml(sourceRaw) || "Actualidad Agraria";
         fuente = fuente.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 
@@ -2623,18 +2717,15 @@ async function descargarNoticiasRssAgro() {
           if (!isNaN(d.getTime())) fechaFmt = d.toISOString().split("T")[0];
         }
 
-        if (titulo && enlace) {
-          noticias.push({
-            titulo,
-            resumen:
-              resumen.slice(0, 185) + (resumen.length > 185 ? "..." : ""),
-            fuente,
-            categoria: feed.categoria,
-            fecha: fechaFmt,
-            enlace,
-            imagen: imgs[noticias.length % imgs.length],
-          });
-        }
+        noticias.push({
+          titulo,
+          resumen: resumen.slice(0, 185) + (resumen.length > 185 ? "..." : ""),
+          fuente,
+          categoria: feed.categoria,
+          fecha: fechaFmt,
+          enlace,
+          imagen: imgs[noticias.length % imgs.length],
+        });
       }
     } catch (e) {
       console.warn("⚠️ No se pudo leer feed RSS:", e.message);
@@ -2644,10 +2735,19 @@ async function descargarNoticiasRssAgro() {
   const respaldo = obtenerNoticiasRespaldo();
   for (const item of respaldo) {
     if (noticias.length >= 7) break;
-    if (!titulosVistos.has(item.titulo.toLowerCase())) {
-      titulosVistos.add(item.titulo.toLowerCase());
+    const claveTitulo = String(item.titulo || "").toLowerCase();
+    const enlaceLimpio = esUrlHttpValida(item.enlace) ? item.enlace.trim() : "";
+    const claveEnlace = enlaceLimpio.toLowerCase();
+    if (
+      enlaceLimpio &&
+      !titulosVistos.has(claveTitulo) &&
+      !enlacesVistos.has(claveEnlace)
+    ) {
+      titulosVistos.add(claveTitulo);
+      enlacesVistos.add(claveEnlace);
       noticias.push({
         ...item,
+        enlace: enlaceLimpio,
         imagen: imgs[noticias.length % imgs.length],
       });
     }
@@ -2656,65 +2756,174 @@ async function descargarNoticiasRssAgro() {
   return noticias.slice(0, 10);
 }
 
+function guardarNoticiasEnCache(noticias, callback) {
+  if (!Array.isArray(noticias) || noticias.length === 0) {
+    return callback && callback(null);
+  }
+
+  const imgs = obtenerImagenesRespaldoAgro();
+  const noticiasValidas = noticias.filter((n) =>
+    esUrlHttpValida(n && (n.enlace || n.url)),
+  );
+  if (noticiasValidas.length === 0) {
+    return callback && callback(null);
+  }
+
+  let pendientes = noticiasValidas.length;
+  let primerError = null;
+
+  db.query("DELETE FROM noticias_agro_cache", (errClear) => {
+    if (errClear) {
+      return callback && callback(errClear);
+    }
+
+    noticiasValidas.forEach((n, idx) => {
+      const enlaceLimpio = String(n.enlace || n.url).trim();
+      const payloadNoticia = {
+        titulo: n.titulo,
+        resumen: n.resumen,
+        fuente: n.fuente || "Actualidad Agraria",
+        categoria: n.categoria || "Agro y Clima",
+        fecha: n.fecha || new Date().toISOString().split("T")[0],
+        enlace: enlaceLimpio,
+        imagen: esUrlHttpValida(n.imagen)
+          ? String(n.imagen).trim()
+          : imgs[idx % imgs.length],
+      };
+
+      const urlSerializada = JSON.stringify(payloadNoticia);
+      const publicadoEn = payloadNoticia.fecha
+        ? `${payloadNoticia.fecha} 00:00:00`
+        : new Date();
+
+      const qInsert = `
+        INSERT INTO noticias_agro_cache (id, titulo, resumen, url, fuente, publicado_en, cacheado_en)
+        VALUES (?, ?, ?, ?, ?, ?, NOW())
+        ON DUPLICATE KEY UPDATE
+          titulo = VALUES(titulo),
+          resumen = VALUES(resumen),
+          url = VALUES(url),
+          fuente = VALUES(fuente),
+          publicado_en = VALUES(publicado_en),
+          cacheado_en = NOW()
+      `;
+
+      db.query(
+        qInsert,
+        [
+          idx + 1,
+          payloadNoticia.titulo,
+          payloadNoticia.resumen,
+          urlSerializada,
+          payloadNoticia.fuente,
+          publicadoEn,
+        ],
+        (errIns) => {
+          if (errIns && !primerError) primerError = errIns;
+          pendientes -= 1;
+          if (pendientes === 0 && callback) {
+            callback(primerError);
+          }
+        },
+      );
+    });
+  });
+}
+
+function parsearFilaNoticiaCache(row, idx) {
+  const imgs = obtenerImagenesRespaldoAgro();
+  let extra = {};
+  let urlPlana = "";
+
+  if (row && row.url) {
+    const rawUrl = String(row.url).trim();
+    if (rawUrl.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(rawUrl);
+        if (parsed && typeof parsed === "object") {
+          extra = parsed;
+        }
+      } catch (_) {
+        // Si no es JSON válido, ignoramos el parseo
+      }
+    } else {
+      urlPlana = rawUrl;
+    }
+  }
+
+  const candidataEnlace = String(
+    extra.enlace || extra.url || urlPlana || "",
+  ).trim();
+  if (!esUrlHttpValida(candidataEnlace)) {
+    return null;
+  }
+
+  const fechaStr =
+    extra.fecha ||
+    (row && row.publicado_en
+      ? new Date(row.publicado_en).toISOString().split("T")[0]
+      : new Date().toISOString().split("T")[0]);
+
+  return {
+    titulo: (row && row.titulo) || extra.titulo || "Noticia Agropecuaria",
+    resumen: (row && row.resumen) || extra.resumen || "",
+    fuente: (row && row.fuente) || extra.fuente || "Actualidad Agraria",
+    categoria: extra.categoria || "Agro y Clima",
+    fecha: fechaStr,
+    enlace: candidataEnlace,
+    imagen: esUrlHttpValida(extra.imagen)
+      ? String(extra.imagen).trim()
+      : imgs[idx % imgs.length],
+  };
+}
+
 app.get("/api/noticias-agro", (req, res) => {
   const forzar = req.query.forzar === "1";
 
   const queryCache = `
     SELECT 
-      noticias_json, 
-      actualizado_en,
-      TIMESTAMPDIFF(HOUR, actualizado_en, NOW()) AS horas_transcurridas
-    FROM noticias_agro_cache 
-    WHERE id = 1 
-    LIMIT 1
+      id,
+      titulo,
+      resumen,
+      url,
+      fuente,
+      publicado_en,
+      cacheado_en,
+      TIMESTAMPDIFF(HOUR, cacheado_en, NOW()) AS horas_transcurridas
+    FROM noticias_agro_cache
+    ORDER BY id ASC
   `;
 
   db.query(queryCache, async (err, rows) => {
-    let listaCache = null;
-    if (!err && rows.length > 0) {
-      try {
-        listaCache = JSON.parse(rows[0].noticias_json);
-      } catch (e) {}
-    }
+    const listaCache =
+      !err && Array.isArray(rows) && rows.length > 0
+        ? rows
+            .map((row, idx) => parsearFilaNoticiaCache(row, idx))
+            .filter(Boolean)
+        : null;
 
-    const jsonSucio =
-      !err &&
-      rows.length > 0 &&
-      (rows[0].noticias_json.includes("<a") ||
-        rows[0].noticias_json.includes("href="));
+    const horasTranscurridas =
+      !err && rows && rows.length > 0 ? rows[0].horas_transcurridas : null;
 
     const cacheValido =
       Array.isArray(listaCache) &&
       listaCache.length >= 7 &&
-      !jsonSucio &&
-      rows[0].horas_transcurridas !== null &&
-      rows[0].horas_transcurridas < 72 &&
+      horasTranscurridas !== null &&
+      horasTranscurridas < 72 &&
       !forzar;
 
     if (cacheValido) {
       return res.json({
         origen: "cache",
-        actualizado_en: rows[0].actualizado_en,
-        proxima_actualizacion_horas: Math.max(
-          1,
-          72 - rows[0].horas_transcurridas,
-        ),
+        actualizado_en: rows[0].cacheado_en,
+        proxima_actualizacion_horas: Math.max(1, 72 - horasTranscurridas),
         noticias: listaCache,
       });
     }
 
     const noticiasNuevas = await descargarNoticiasRssAgro();
-    const jsonStr = JSON.stringify(noticiasNuevas);
 
-    const queryUpsert = `
-      INSERT INTO noticias_agro_cache (id, noticias_json, actualizado_en)
-      VALUES (1, ?, NOW())
-      ON DUPLICATE KEY UPDATE
-        noticias_json = VALUES(noticias_json),
-        actualizado_en = NOW()
-    `;
-
-    db.query(queryUpsert, [jsonStr], (errSave) => {
+    guardarNoticiasEnCache(noticiasNuevas, (errSave) => {
       if (errSave) {
         console.warn("⚠️ Error guardando caché de noticias:", errSave.message);
       }
@@ -2780,7 +2989,7 @@ function calcularMetrosRedPvc(nodos, anchoMetros, altoMetros) {
 }
 
 app.get("/api/reportes/consolidado", (req, res) => {
-  const { id_usuario, id_parcela, fecha_inicio, fecha_fin } = req.query;
+  const { id_usuario, id_parcela } = req.query;
 
   if (!id_usuario) {
     return res.status(400).json({ error: "Falta el parámetro id_usuario" });
@@ -2806,23 +3015,14 @@ app.get("/api/reportes/consolidado", (req, res) => {
       p.latitud,
       p.longitud,
       COALESCE(MAX(c.nombre), 'Cultivo General') AS cultivo,
-      COALESCE(MAX(d.codigo), 'Sin vincular') AS codigo_mac,
-      d2.ancho_metros,
-      d2.alto_metros,
-      d2.costo_metro_pvc,
-      d2.alcance_mesh_metros,
-      d2.nodos_json,
-      d2.actualizado_en AS diseno_actualizado
+      COALESCE(MAX(d.codigo), 'Sin vincular') AS codigo_mac
     FROM parcelas p
     LEFT JOIN campos cm ON cm.id = p.id_campo
     LEFT JOIN cultivos c ON c.parcela_id = p.id
     LEFT JOIN dispositivos d ON d.parcela_id = p.id
-    LEFT JOIN disenos_2d d2 ON d2.id_parcela = p.id
     WHERE p.id_usuario = ? ${filtroParcelaSQL}
     GROUP BY 
-      p.id, p.id_campo, cm.nombre, p.campo_general, p.nombre, p.umbral_humedad, p.modo_riego, p.latitud, p.longitud,
-      d2.ancho_metros, d2.alto_metros, d2.costo_metro_pvc, d2.alcance_mesh_metros,
-      d2.nodos_json, d2.actualizado_en
+      p.id, p.id_campo, cm.nombre, p.campo_general, p.nombre, p.umbral_humedad, p.modo_riego, p.latitud, p.longitud
     ORDER BY p.id ASC
   `;
 
@@ -2835,19 +3035,9 @@ app.get("/api/reportes/consolidado", (req, res) => {
     }
 
     const ingenieria = rowsIng.map((r) => {
-      let nodos = [];
-      try {
-        nodos = r.nodos_json ? JSON.parse(r.nodos_json) : [];
-      } catch (e) {
-        nodos = [];
-      }
-
-      const ancho = parseFloat(r.ancho_metros) || 0;
-      const alto = parseFloat(r.alto_metros) || 0;
-      const areaM2 = Number((ancho * alto).toFixed(2));
-      const costoMetro = parseFloat(r.costo_metro_pvc) || 4.5;
-      const metrosPvc = calcularMetrosRedPvc(nodos, ancho, alto);
-      const presupuestoPvc = Number((metrosPvc * costoMetro).toFixed(2));
+      const costoMetro = 4.5;
+      const metrosPvc = 0;
+      const presupuestoPvc = 0;
 
       return {
         id: r.id,
@@ -2858,41 +3048,40 @@ app.get("/api/reportes/consolidado", (req, res) => {
         codigo_mac: r.codigo_mac,
         umbral_humedad: r.umbral_humedad ?? 40,
         modo_riego: r.modo_riego || "MANUAL_OFF",
-        tiene_diseno: ancho > 0 && alto > 0,
-        ancho_metros: ancho,
-        alto_metros: alto,
-        area_m2: areaM2,
-        total_nodos: Array.isArray(nodos) ? nodos.length : 0,
+        tiene_diseno: false,
+        ancho_metros: 0,
+        alto_metros: 0,
+        area_m2: 0,
+        total_nodos: 0,
         costo_metro_pvc: costoMetro,
         metros_pvc: metrosPvc,
         presupuesto_pvc: presupuestoPvc,
       };
     });
 
-    const paramsTel = [...paramsBase];
-    let filtroFechaTel = "";
-    if (fecha_inicio && fecha_fin) {
-      filtroFechaTel = " AND DATE(t.fecha_registro) BETWEEN ? AND ? ";
-      paramsTel.push(fecha_inicio, fecha_fin);
+    const paramsTel = [id_usuario];
+    const filtroParcelaTel = filtrarParcela ? " AND p.id = ? " : "";
+    if (filtrarParcela) {
+      paramsTel.push(id_parcela);
     }
 
     const qTelemetria = `
-      SELECT 
+      SELECT DISTINCT
         t.id,
         t.temperatura,
         t.humedad_suelo,
-        t.humedad_aire,
-        t.fecha_registro,
-        d.codigo AS codigo_mac,
+        COALESCE(t.humedad, 0) AS humedad_aire,
+        t.registrado_en AS fecha_registro,
+        COALESCE(d.codigo, 'Sin vincular') AS codigo_mac,
         COALESCE(c.nombre, 'Cultivo General') AS cultivo,
         p.id AS id_parcela,
-        p.nombre AS parcela
+        COALESCE(p.nombre, 'Sin parcela') AS parcela
       FROM datos_telemetria t
-      JOIN dispositivos d ON t.id_dispositivo = d.id
-      JOIN parcelas p ON d.parcela_id = p.id
+      LEFT JOIN dispositivos d ON t.dispositivo_id = d.id
+      LEFT JOIN parcelas p ON COALESCE(t.parcela_id, d.parcela_id) = p.id
       LEFT JOIN cultivos c ON c.parcela_id = p.id
-      WHERE p.id_usuario = ? ${filtroParcelaSQL} ${filtroFechaTel}
-      ORDER BY t.fecha_registro DESC
+      WHERE (p.id_usuario = ? OR p.id_usuario IS NULL) ${filtroParcelaTel}
+      ORDER BY t.registrado_en DESC, t.id DESC
       LIMIT 500
     `;
 
@@ -2902,21 +3091,27 @@ app.get("/api/reportes/consolidado", (req, res) => {
         return res.status(500).json({ error: "Error consultando telemetría" });
       }
 
+      const paramsProg = [id_usuario];
+      const filtroParcelaProg = filtrarParcela ? " AND p.id = ? " : "";
+      if (filtrarParcela) {
+        paramsProg.push(id_parcela);
+      }
+
       const qProg = `
         SELECT 
           pr.id,
           p.nombre AS parcela,
-          pr.dias_semana,
+          'Programado' AS dias_semana,
           TIME_FORMAT(pr.hora_inicio, '%H:%i') AS hora_inicio,
           pr.duracion_minutos,
           pr.activo
         FROM programaciones_riego pr
-        JOIN parcelas p ON pr.id_parcela = p.id
-        WHERE p.id_usuario = ? ${filtroParcelaSQL}
+        JOIN parcelas p ON p.id_usuario = ?
+        WHERE 1=1 ${filtroParcelaProg}
         ORDER BY p.nombre ASC, pr.hora_inicio ASC
       `;
 
-      db.query(qProg, paramsBase, (errProg, rowsProg) => {
+      db.query(qProg, paramsProg, (errProg, rowsProg) => {
         if (errProg) {
           console.error("❌ Error en reporte programaciones:", errProg);
           return res
@@ -2924,25 +3119,24 @@ app.get("/api/reportes/consolidado", (req, res) => {
             .json({ error: "Error consultando programaciones" });
         }
 
-        const paramsHist = [...paramsBase];
-        let filtroFechaHist = "";
-        if (fecha_inicio && fecha_fin) {
-          filtroFechaHist = " AND DATE(h.fecha_registro) BETWEEN ? AND ? ";
-          paramsHist.push(fecha_inicio, fecha_fin);
+        const paramsHist = [id_usuario];
+        const filtroParcelaHist = filtrarParcela ? " AND p.id = ? " : "";
+        if (filtrarParcela) {
+          paramsHist.push(id_parcela);
         }
 
         const qHist = `
           SELECT 
             h.id,
             p.nombre AS parcela,
-            h.origen,
-            h.accion,
-            h.detalle,
-            h.fecha_registro
+            'Sistema' AS origen,
+            'EVENTO' AS accion,
+            '' AS detalle,
+            NOW() AS fecha_registro
           FROM historial_riego h
-          JOIN parcelas p ON h.id_parcela = p.id
-          WHERE p.id_usuario = ? ${filtroParcelaSQL} ${filtroFechaHist}
-          ORDER BY h.fecha_registro DESC
+          JOIN parcelas p ON p.id_usuario = ?
+          WHERE 1=1 ${filtroParcelaHist}
+          ORDER BY h.id DESC
           LIMIT 200
         `;
 

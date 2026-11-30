@@ -33,6 +33,34 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 });
 
+function esUrlHttpValida(valor) {
+  const texto = String(valor || "").trim();
+  if (!/^https?:\/\/\S+/i.test(texto)) return false;
+  try {
+    const parsed = new URL(texto);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch (_) {
+    return false;
+  }
+}
+
+function resolverEnlaceNoticia(n) {
+  const crudo = String((n && (n.enlace || n.url)) || "").trim();
+  if (esUrlHttpValida(crudo)) {
+    return new URL(crudo).toString();
+  }
+  return "";
+}
+
+function escaparAtributoHtml(valor) {
+  return String(valor || "")
+    .replace(/&/g, "&")
+    .replace(/"/g, "'")
+    .replace(/'/g, "'")
+    .replace(/</g, "<")
+    .replace(/>/g, ">");
+}
+
 function esModoClaroActivo() {
   if (
     document.documentElement.classList.contains("dark") ||
@@ -98,7 +126,7 @@ function actualizarBarraBienvenidaFecha() {
 }
 
 // =========================================================================
-// 2. UTILIDADES, CLASIFICACIÓN Y CATÁLOGO LOCAL SIN DEPENDENCIA EXTERNA
+// 2. UTILIDADES, CLASIFICACIÓN Y CATÁLOGO LOCAL CON ENLACES ÚNICOS
 // =========================================================================
 
 function sanitizarTextoNoticia(texto, fuente) {
@@ -165,7 +193,7 @@ function formatearFechaCorta(fechaStr) {
       completa: fechaStr,
     };
   }
-  return { dia: "26", mes: "NOV", completa: fechaStr };
+  return { dia: "30", mes: "NOV", completa: fechaStr };
 }
 
 function clasificarNoticia(n) {
@@ -191,6 +219,7 @@ function clasificarNoticia(n) {
     texto.includes("latinoamérica") ||
     texto.includes("exportación") ||
     texto.includes("fao") ||
+    texto.includes("unep") ||
     texto.includes("mundo")
   ) {
     return "INTERNACIONAL";
@@ -203,7 +232,9 @@ function clasificarNoticia(n) {
     texto.includes("iot") ||
     texto.includes("telemetría") ||
     texto.includes("dron") ||
-    texto.includes("automatización")
+    texto.includes("automatización") ||
+    texto.includes("conida") ||
+    texto.includes("senamhi")
   ) {
     return "TECNOLOGICO";
   }
@@ -213,6 +244,8 @@ function clasificarNoticia(n) {
     texto.includes("midagri") ||
     texto.includes("inia") ||
     texto.includes("enfen") ||
+    texto.includes("senasa") ||
+    texto.includes("serfor") ||
     texto.includes("boletín")
   ) {
     return "NACIONAL_BOLETIN";
@@ -245,7 +278,7 @@ function obtenerCatalogoNoticiasBase() {
       categoria: "Internacional",
       bloque: "INTERNACIONAL",
       fecha: hoy,
-      enlace: "https://www.fao.org/americas",
+      enlace: "https://www.fao.org/americas/es/",
       imagen:
         "https://images.unsplash.com/photo-1592982537447-7440770cbfc9?auto=format&fit=crop&w=900&q=80",
     },
@@ -258,7 +291,7 @@ function obtenerCatalogoNoticiasBase() {
       categoria: "Internacional",
       bloque: "INTERNACIONAL",
       fecha: hoy,
-      enlace: "https://www.fao.org",
+      enlace: "https://www.fao.org/markets-and-trade/es/",
       imagen:
         "https://images.unsplash.com/photo-1530836369250-ef72a3f5cda8?auto=format&fit=crop&w=900&q=80",
     },
@@ -271,7 +304,7 @@ function obtenerCatalogoNoticiasBase() {
       categoria: "Internacional",
       bloque: "INTERNACIONAL",
       fecha: hoy,
-      enlace: "https://www.unep.org",
+      enlace: "https://www.unep.org/es/temas/ecosistemas-y-biodiversidad",
       imagen:
         "https://images.unsplash.com/photo-1500937359365-8b59a04b87b6?auto=format&fit=crop&w=900&q=80",
     },
@@ -286,7 +319,7 @@ function obtenerCatalogoNoticiasBase() {
       categoria: "Perú",
       bloque: "NACIONAL_MEDIOS",
       fecha: hoy,
-      enlace: "https://rpp.pe",
+      enlace: "https://rpp.pe/peru",
       imagen:
         "https://images.unsplash.com/photo-1523348837708-15d4a09cfac2?auto=format&fit=crop&w=1000&q=80",
     },
@@ -312,7 +345,7 @@ function obtenerCatalogoNoticiasBase() {
       categoria: "Perú",
       bloque: "NACIONAL_MEDIOS",
       fecha: hoy,
-      enlace: "https://www.americatv.com.pe/noticias",
+      enlace: "https://www.americatv.com.pe/noticias/actualidad",
       imagen:
         "https://images.unsplash.com/photo-1464226184884-fa280b87c399?auto=format&fit=crop&w=1000&q=80",
     },
@@ -325,7 +358,7 @@ function obtenerCatalogoNoticiasBase() {
       categoria: "Boletín Oficial",
       bloque: "NACIONAL_BOLETIN",
       fecha: hoy,
-      enlace: "https://www.gob.pe/midagri",
+      enlace: "https://www.gob.pe/inia",
       imagen:
         "https://images.unsplash.com/photo-1625246333195-78d9c38ad449?auto=format&fit=crop&w=1000&q=80",
     },
@@ -338,7 +371,7 @@ function obtenerCatalogoNoticiasBase() {
       categoria: "Perú",
       bloque: "NACIONAL_MEDIOS",
       fecha: hoy,
-      enlace: "https://www.latina.pe/noticias",
+      enlace: "https://www.latina.pe/noticias/pais",
       imagen:
         "https://images.unsplash.com/photo-1574943320219-553eb213f72d?auto=format&fit=crop&w=1000&q=80",
     },
@@ -366,19 +399,20 @@ function obtenerCatalogoNoticiasBase() {
       categoria: "Agrónomo",
       bloque: "AGRONOMO",
       fecha: hoy,
-      enlace: "https://www.gob.pe/inia",
+      enlace: "https://www.fao.org/land-water/water/water-management/es/",
       imagen:
         "https://images.unsplash.com/photo-1523348837708-15d4a09cfac2?auto=format&fit=crop&w=600&q=80",
     },
     {
-      titulo: "Nutrición balanceada y análisis de suelo antes de cada campaña",
+      titulo:
+        "Nutrición balanceada y manejo forestal sostenible antes de cada campaña",
       resumen:
-        "Conocer el pH, conductividad y nutrientes disponibles permite aplicar fertilizantes con mayor precisión.",
+        "Conocer las condiciones del entorno y nutrientes disponibles permite planificar con mayor precisión.",
       fuente: "Campo y Suelo",
       categoria: "Agrónomo",
       bloque: "AGRONOMO",
       fecha: hoy,
-      enlace: "https://www.gob.pe/midagri",
+      enlace: "https://www.gob.pe/serfor",
       imagen:
         "https://images.unsplash.com/photo-1625246333195-78d9c38ad449?auto=format&fit=crop&w=600&q=80",
     },
@@ -390,46 +424,47 @@ function obtenerCatalogoNoticiasBase() {
       categoria: "Agrónomo",
       bloque: "AGRONOMO",
       fecha: hoy,
-      enlace: "https://www.gob.pe/midagri",
+      enlace: "https://www.gob.pe/senasa",
       imagen:
         "https://images.unsplash.com/photo-1464226184884-fa280b87c399?auto=format&fit=crop&w=600&q=80",
     },
 
     // ── TECNOLÓGICO (Pestaña lateral derecha) ──
     {
-      titulo: "Sensores de suelo y control automatizado de válvulas en parcela",
+      titulo:
+        "Pronósticos meteorológicos y control de variables climáticas en parcela",
       resumen:
-        "Leer humedad en tiempo real permite activar el riego por sector y ahorrar agua y energía.",
+        "Consultar avisos y pronósticos permite anticipar variaciones térmicas y planificar el riego por sector.",
       fuente: "Agrotech ASIR",
       categoria: "Tecnológico",
       bloque: "TECNOLOGICO",
       fecha: hoy,
-      enlace: "https://www.gob.pe/inia",
+      enlace: "https://www.senamhi.gob.pe/",
       imagen:
         "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&w=600&q=80",
     },
     {
       titulo:
-        "Monitoreo satelital y mapas de parcelas para ubicar zonas críticas",
+        "Monitoreo satelital y observación espacial para ubicar zonas críticas",
       resumen:
         "La observación remota ayuda a priorizar inspecciones en campo sin recorrer toda la finca a ciegas.",
       fuente: "Telemetría y Campo",
       categoria: "Tecnológico",
       bloque: "TECNOLOGICO",
       fecha: hoy,
-      enlace: "https://www.gob.pe/midagri",
+      enlace: "https://www.gob.pe/conida",
       imagen:
         "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=600&q=80",
     },
     {
-      titulo: "Registro continuo de datos y alertas para decisiones rápidas",
+      titulo: "Gestión de recursos hídricos y alertas para decisiones rápidas",
       resumen:
-        "Centralizar lecturas, estados de riego y reportes facilita comparar campañas y actuar a tiempo.",
+        "Centralizar información de cuencas, estados de riego y reportes facilita comparar campañas y actuar a tiempo.",
       fuente: "Sistemas Agrícolas",
       categoria: "Tecnológico",
       bloque: "TECNOLOGICO",
       fecha: hoy,
-      enlace: "https://www.gob.pe/ana",
+      enlace: "https://www.ana.gob.pe/",
       imagen:
         "https://images.unsplash.com/photo-1563986768609-322da13575f3?auto=format&fit=crop&w=600&q=80",
     },
@@ -465,18 +500,30 @@ async function cargarNoticiasAgro(forzar = false) {
   }
 
   const titulosVistos = new Set();
+  const enlacesVistos = new Set();
   const normalizadas = [];
 
   [...recibidas, ...catalogoBase].forEach((n) => {
-    const clave = String(n.titulo || "")
+    const claveTitulo = String(n.titulo || "")
       .trim()
       .toLowerCase();
-    if (!clave || titulosVistos.has(clave)) return;
-    titulosVistos.add(clave);
+    if (!claveTitulo || titulosVistos.has(claveTitulo)) return;
+
+    const enlaceResuelto = resolverEnlaceNoticia(n);
+    if (!enlaceResuelto) return;
+
+    const claveEnlace = enlaceResuelto.toLowerCase();
+    if (enlacesVistos.has(claveEnlace)) return;
+
+    titulosVistos.add(claveTitulo);
+    enlacesVistos.add(claveEnlace);
 
     normalizadas.push({
       ...n,
-      imagen: n.imagen || IMAGEN_RESPALDO_AGRO,
+      enlace: enlaceResuelto,
+      imagen: esUrlHttpValida(n.imagen)
+        ? String(n.imagen).trim()
+        : IMAGEN_RESPALDO_AGRO,
       resumen: sanitizarTextoNoticia(n.resumen, n.fuente),
       bloque: clasificarNoticia(n),
     });
@@ -563,7 +610,7 @@ function renderizarColumnaInternacional() {
     .map(
       (n) => `
       <a
-        href="${n.enlace}"
+        href="${escaparAtributoHtml(resolverEnlaceNoticia(n))}"
         target="_blank"
         rel="noopener noreferrer"
         style="${cardStyle}"
@@ -571,8 +618,8 @@ function renderizarColumnaInternacional() {
       >
         <div class="relative w-full h-16 sm:h-20 rounded-lg overflow-hidden shrink-0">
           <img
-            src="${n.imagen}"
-            alt="${n.titulo}"
+            src="${escaparAtributoHtml(n.imagen)}"
+            alt="${escaparAtributoHtml(n.titulo)}"
             onerror="this.src='${IMAGEN_RESPALDO_AGRO}'"
             class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           />
@@ -609,8 +656,8 @@ function renderizarCarrusel() {
   contenedor.innerHTML = `
     <div class="w-full h-full relative group">
       <img
-        src="${noticia.imagen}"
-        alt="${noticia.titulo}"
+        src="${escaparAtributoHtml(noticia.imagen)}"
+        alt="${escaparAtributoHtml(noticia.titulo)}"
         onerror="this.src='${IMAGEN_RESPALDO_AGRO}'"
         class="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
       />
@@ -635,7 +682,7 @@ function renderizarCarrusel() {
             ${noticia.resumen}
           </p>
           <a
-            href="${noticia.enlace}"
+            href="${escaparAtributoHtml(resolverEnlaceNoticia(noticia))}"
             target="_blank"
             rel="noopener noreferrer"
             class="shrink-0 inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold px-3.5 py-1.5 rounded-lg transition self-start sm:self-auto"
@@ -731,8 +778,8 @@ function renderizarGrillaNacional() {
           <div>
             <div class="relative h-36 w-full overflow-hidden bg-slate-900">
               <img
-                src="${n.imagen}"
-                alt="${n.titulo}"
+                src="${escaparAtributoHtml(n.imagen)}"
+                alt="${escaparAtributoHtml(n.titulo)}"
                 onerror="this.src='${IMAGEN_RESPALDO_AGRO}'"
                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
@@ -760,7 +807,7 @@ function renderizarGrillaNacional() {
 
           <div class="px-3.5 pb-3.5 pt-1.5 flex justify-end border-t border-slate-700/50">
             <a
-              href="${n.enlace}"
+              href="${escaparAtributoHtml(resolverEnlaceNoticia(n))}"
               target="_blank"
               rel="noopener noreferrer"
               class="text-xs font-bold text-amber-500 hover:text-amber-400 inline-flex items-center gap-1 transition"
@@ -804,15 +851,15 @@ function renderizarSidebarPestana() {
     .map(
       (n) => `
       <a
-        href="${n.enlace}"
+        href="${escaparAtributoHtml(resolverEnlaceNoticia(n))}"
         target="_blank"
         rel="noopener noreferrer"
         style="background-color:#0b110e;border-color:#1e2d24;"
         class="flex items-start gap-3 p-2.5 rounded-xl hover:border-amber-400 border transition group"
       >
         <img
-          src="${n.imagen}"
-          alt="${n.titulo}"
+          src="${escaparAtributoHtml(n.imagen)}"
+          alt="${escaparAtributoHtml(n.titulo)}"
           onerror="this.src='${IMAGEN_RESPALDO_AGRO}'"
           class="w-16 h-14 object-cover rounded-lg shrink-0 bg-black"
         />

@@ -30,6 +30,26 @@ document.addEventListener("DOMContentLoaded", async () => {
   await cargarDatosReporte();
 });
 
+async function cargarLogoDataUrl(url = "/img/logo-asir.png") {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth || img.width;
+        canvas.height = img.naturalHeight || img.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        resolve(canvas.toDataURL("image/png"));
+      } catch (e) {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
 function formatearFechaISO(dateObj) {
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, "0");
@@ -364,6 +384,7 @@ async function generarPDF(accion = "abrir") {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const m = calcularMetricasResumen();
+  const logoDataUrl = await cargarLogoDataUrl("/img/logo-asir.png");
 
   const titulosCategoria = {
     integral: "INFORME EJECUTIVO INTEGRAL DE OPERACIONES Y TELEMETRÍA",
@@ -385,15 +406,21 @@ async function generarPDF(accion = "abrir") {
   doc.setFillColor(...CONFIG_PDF.colorAcentoRGB);
   doc.rect(0, 34, 210, 1.5, "F");
 
+  if (logoDataUrl) {
+    doc.addImage(logoDataUrl, "PNG", 14, 8, 13, 13);
+  }
+
+  const textoX = logoDataUrl ? 31 : 14;
+
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(15);
-  doc.text(CONFIG_PDF.nombrePlataforma, 14, 14);
+  doc.text(CONFIG_PDF.nombrePlataforma, textoX, 14);
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(186, 230, 253);
-  doc.text(CONFIG_PDF.subtituloSistema, 14, 20);
+  doc.text(CONFIG_PDF.subtituloSistema, textoX, 20);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
