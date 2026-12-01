@@ -1,4 +1,7 @@
-﻿if (localStorage.getItem("usuario_asir")) {
+﻿const params = new URLSearchParams(window.location.search);
+if (params.get("from") === "landing") {
+  localStorage.removeItem("usuario_asir");
+} else if (localStorage.getItem("usuario_asir")) {
   window.location.href = "/alertas.html";
 }
 

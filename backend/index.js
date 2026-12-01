@@ -294,7 +294,10 @@ app.post("/api/auth/google", async (req, res) => {
     const raw = await obtenerTextoHttps(urlTokenInfo);
     const info = JSON.parse(raw);
 
-    if (!info.email || info.email_verified !== "true") {
+    const emailVerificado =
+      info.email_verified === true || info.email_verified === "true";
+
+    if (!info.email || !emailVerificado) {
       return res
         .status(401)
         .json({ error: "No se pudo verificar el correo de Google." });
