@@ -18,11 +18,11 @@ app.use(express.static("public"));
 
 // Configuración de la conexión a MySQL
 const db = mysql.createPool({
-  host: process.env.DB_HOST,
-  port: process.env.DB_PORT || 3306,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
+  host: process.env.MYSQLHOST || process.env.DB_HOST,
+  port: Number(process.env.MYSQLPORT || process.env.DB_PORT || 3306),
+  user: process.env.MYSQLUSER || process.env.DB_USER,
+  password: process.env.MYSQLPASSWORD || process.env.DB_PASSWORD,
+  database: process.env.MYSQLDATABASE || process.env.DB_NAME || "railway",
 });
 
 function inicializarEsquemaCampos() {
@@ -586,11 +586,11 @@ app.post("/api/parcelas", (req, res) => {
             if (codigo_mac && codigo_mac.trim() !== "") {
               const codigoLimpio = codigo_mac.trim();
               const queryDisp = `
-                INSERT INTO dispositivos (codigo, nombre, parcela_id, usuario_id, estado) 
+                INSERT INTO dispositivos (codigo_mac, nombre, id_parcela, id_usuario, estado) 
                 VALUES (?, ?, ?, ?, 'activo') 
                 ON DUPLICATE KEY UPDATE 
-                  parcela_id = VALUES(parcela_id),
-                  usuario_id = COALESCE(VALUES(usuario_id), usuario_id),
+                  id_parcela = VALUES(id_parcela),
+                  id_usuario = COALESCE(VALUES(id_usuario), id_usuario),
                   estado = 'activo'
               `;
 
@@ -652,12 +652,12 @@ app.get("/api/parcelas", (req, res) => {
       p.poligono_json,
       p.area_m2,
       MAX(c.nombre) AS cultivo,
-      MAX(d.codigo) AS codigo_mac,
-      GROUP_CONCAT(DISTINCT d.codigo ORDER BY d.id ASC SEPARATOR ',') AS lista_macs
+      MAX(d.codigo_mac) AS codigo_mac,
+      GROUP_CONCAT(DISTINCT d.codigo_mac ORDER BY d.id ASC SEPARATOR ',') AS lista_macs
     FROM parcelas p
     LEFT JOIN campos cm ON cm.id = p.id_campo
-    LEFT JOIN cultivos c ON c.parcela_id = p.id
-    LEFT JOIN dispositivos d ON d.parcela_id = p.id
+    LEFT JOIN cultivos c ON c.id_parcela = p.id
+    LEFT JOIN dispositivos d ON d.id_parcela = p.id
     ${filtroSQL}
     GROUP BY p.id, p.id_campo, cm.nombre, p.campo_general, p.nombre, p.umbral_humedad, p.modo_riego, p.latitud, p.longitud, p.poligono_json, p.area_m2
     ORDER BY COALESCE(cm.nombre, p.campo_general) ASC, p.id ASC
@@ -799,11 +799,11 @@ app.put("/api/parcelas/:id", (req, res) => {
                 if (codigo_mac && codigo_mac.trim() !== "") {
                   const codigoLimpio = codigo_mac.trim();
                   const queryDisp = `
-                    INSERT INTO dispositivos (codigo, nombre, parcela_id, usuario_id, estado)
+                    INSERT INTO dispositivos (codigo_mac, nombre, id_parcela, id_usuario, estado)
                     VALUES (?, ?, ?, ?, 'activo')
                     ON DUPLICATE KEY UPDATE
-                      parcela_id = VALUES(parcela_id),
-                      usuario_id = COALESCE(VALUES(usuario_id), usuario_id),
+                      id_parcela = VALUES(id_parcela),
+                      id_usuario = COALESCE(VALUES(id_usuario), id_usuario),
                       estado = 'activo'
                   `;
                   db.query(
@@ -846,11 +846,10 @@ app.delete("/api/parcelas/:id", (req, res) => {
 
   const qDelTelemetria = `
     DELETE FROM datos_telemetria
-    WHERE parcela_id = ?
-       OR dispositivo_id IN (SELECT id FROM dispositivos WHERE parcela_id = ?)
+    WHERE id_dispositivo IN (SELECT id FROM dispositivos WHERE id_parcela = ?)
   `;
 
-  db.query(qDelTelemetria, [id, id], (errTel) => {
+  db.query(qDelTelemetria, [id], (errTel) => {
     if (errTel) {
       console.error("❌ Error limpiando telemetría:", errTel);
       return res
@@ -859,7 +858,7 @@ app.delete("/api/parcelas/:id", (req, res) => {
     }
 
     db.query(
-      "DELETE FROM dispositivos WHERE parcela_id = ?",
+      "DELETE FROM dispositivos WHERE id_parcela = ?",
       [id],
       (errDisp) => {
         if (errDisp) {
@@ -971,10 +970,14 @@ app.put("/api/parcelas/:id/modo", (req, res) => {
 app.delete("/api/campos/:id", (req, res) => {
   const { id } = req.params;
 
-  // 1. Borrar telemetría vinculada a dispositivos de ese campo
+  // 1. Borrar telemetría vinculada a dispositivos de parcelas de ese campo
   const qDelTelemetria = `
     DELETE FROM datos_telemetria
-    WHERE dispositivo_id IN (SELECT id FROM dispositivos WHERE campo_id = ?)
+    WHERE id_dispositivo IN (
+      SELECT d.id FROM dispositivos d
+      JOIN parcelas p ON d.id_parcela = p.id
+      WHERE p.id_campo = ?
+    )
   `;
 
   db.query(qDelTelemetria, [id], (errTel) => {
@@ -985,8 +988,13 @@ app.delete("/api/campos/:id", (req, res) => {
         .json({ error: "Error al eliminar telemetría asociada al campo." });
     }
 
-    // 2. Borrar dispositivos vinculados al campo
-    db.query("DELETE FROM dispositivos WHERE campo_id = ?", [id], (errDisp) => {
+    // 2. Borrar dispositivos vinculados a parcelas de ese campo
+    const qDelDisp = `
+      DELETE FROM dispositivos
+      WHERE id_parcela IN (SELECT id FROM parcelas WHERE id_campo = ?)
+    `;
+
+    db.query(qDelDisp, [id], (errDisp) => {
       if (errDisp) {
         console.error("❌ Error eliminando dispositivos del campo:", errDisp);
         return res
@@ -1054,7 +1062,7 @@ app.get("/api/dispositivos", (req, res) => {
   const query = `
     SELECT 
       d.id,
-      d.codigo AS codigo_mac,
+      d.codigo_mac AS codigo_mac,
       d.estado,
       p.id AS id_parcela,
       p.nombre AS parcela,
@@ -1096,9 +1104,9 @@ app.get("/api/dispositivos", (req, res) => {
         WHERE t.id_dispositivo = d.id
       ) AS total_registros
     FROM dispositivos d
-    JOIN parcelas p ON d.parcela_id = p.id
+    JOIN parcelas p ON d.id_parcela = p.id
     LEFT JOIN campos cm ON cm.id = p.id_campo
-    LEFT JOIN cultivos c ON c.parcela_id = p.id
+    LEFT JOIN cultivos c ON c.id_parcela = p.id
     ${filtroSQL}
     ORDER BY p.id ASC, d.id ASC
   `;
@@ -1170,7 +1178,7 @@ function verificarConflictoHorario(
       TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio, 
       duracion_minutos
     FROM programaciones_riego
-    WHERE parcela_id = ? AND activo = 1
+    WHERE id_parcela = ? AND activo = 1
   `;
 
   db.query(qExistentes, [idParcela], (err, rows) => {
@@ -1211,7 +1219,7 @@ app.get("/api/riego/programaciones", (req, res) => {
   const params = [];
 
   if (id_parcela) {
-    condiciones.push("pr.parcela_id = ?");
+    condiciones.push("pr.id_parcela = ?");
     params.push(id_parcela);
   }
 
@@ -1226,14 +1234,14 @@ app.get("/api/riego/programaciones", (req, res) => {
   const query = `
     SELECT 
       pr.id,
-      pr.parcela_id AS id_parcela,
+      pr.id_parcela,
       p.nombre AS parcela,
       COALESCE(pr.frecuencia, 'L,X,V') AS dias_semana,
       TIME_FORMAT(pr.hora_inicio, '%H:%i') AS hora_inicio,
       pr.duracion_minutos,
       pr.activo
     FROM programaciones_riego pr
-    JOIN parcelas p ON pr.parcela_id = p.id
+    JOIN parcelas p ON pr.id_parcela = p.id
     ${whereSql}
     ORDER BY pr.id DESC, p.id ASC, pr.hora_inicio ASC
   `;
@@ -1266,7 +1274,7 @@ app.post("/api/riego/programaciones", (req, res) => {
       TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio, 
       duracion_minutos
     FROM programaciones_riego
-    WHERE parcela_id = ? AND activo = 1
+    WHERE id_parcela = ? AND activo = 1
   `;
 
   db.query(qExistentes, [id_parcela], (errCheck, existentes) => {
@@ -1312,7 +1320,7 @@ app.post("/api/riego/programaciones", (req, res) => {
     }
 
     const query = `
-      INSERT INTO programaciones_riego (parcela_id, frecuencia, hora_inicio, duracion_minutos, activo)
+      INSERT INTO programaciones_riego (id_parcela, frecuencia, hora_inicio, duracion_minutos, activo)
       VALUES (?, ?, ?, ?, 1)
     `;
 
@@ -1328,7 +1336,7 @@ app.post("/api/riego/programaciones", (req, res) => {
         }
 
         db.query(
-          "INSERT INTO historial_riego (parcela_id, origen, accion, detalle) VALUES (?, 'CRONOGRAMA', 'HORARIO CREADO', ?)",
+          "INSERT INTO historial_riego (id_parcela, origen, accion, detalle) VALUES (?, 'CRONOGRAMA', 'HORARIO CREADO', ?)",
           [
             id_parcela,
             `Días: ${dias_semana} | Inicio: ${hora_inicio} (${duracion} min)`,
@@ -1383,7 +1391,7 @@ app.put("/api/riego/programaciones/:id", (req, res) => {
 
       const query = `
         UPDATE programaciones_riego 
-        SET parcela_id = ?, frecuencia = ?, hora_inicio = ?, duracion_minutos = ?
+        SET id_parcela = ?, frecuencia = ?, hora_inicio = ?, duracion_minutos = ?
         WHERE id = ?
       `;
 
@@ -1399,7 +1407,7 @@ app.put("/api/riego/programaciones/:id", (req, res) => {
           }
 
           db.query(
-            "INSERT INTO historial_riego (parcela_id, origen, accion, detalle) VALUES (?, 'CRONOGRAMA', 'HORARIO EDITADO', ?)",
+            "INSERT INTO historial_riego (id_parcela, origen, accion, detalle) VALUES (?, 'CRONOGRAMA', 'HORARIO EDITADO', ?)",
             [
               id_parcela,
               `Días: ${dias_semana} | Inicio: ${hora_inicio} (${duracion} min)`,
@@ -1435,7 +1443,7 @@ app.put("/api/riego/programaciones/:id/estado", (req, res) => {
   }
 
   db.query(
-    "SELECT parcela_id AS id_parcela, frecuencia AS dias_semana, TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio, duracion_minutos FROM programaciones_riego WHERE id = ? LIMIT 1",
+    "SELECT id_parcela, frecuencia AS dias_semana, TIME_FORMAT(hora_inicio, '%H:%i') AS hora_inicio, duracion_minutos FROM programaciones_riego WHERE id = ? LIMIT 1",
     [id],
     (errSel, rows) => {
       if (errSel || rows.length === 0) {
@@ -1504,22 +1512,16 @@ app.get("/api/riego/historial", (req, res) => {
   const query = `
     SELECT 
       h.id,
-      h.parcela_id AS id_parcela,
+      h.id_parcela,
       p.nombre AS parcela,
-      CASE
-        WHEN h.programacion_id IS NOT NULL THEN 'PROGRAMADO'
-        ELSE 'CONTROL_RIEGO'
-      END AS origen,
-      UPPER(COALESCE(h.estado, 'REGISTRADO')) AS accion,
-      CONCAT(
-        'Duración: ', COALESCE(h.duracion_minutos, 0), ' min',
-        ' • Volumen: ', COALESCE(h.litros, 0), ' L'
-      ) AS detalle,
-      h.ejecutado_en AS fecha_registro
+      COALESCE(h.origen, 'CONTROL_RIEGO') AS origen,
+      UPPER(COALESCE(h.accion, 'REGISTRADO')) AS accion,
+      COALESCE(h.detalle, '') AS detalle,
+      h.fecha_registro
     FROM historial_riego h
-    JOIN parcelas p ON h.parcela_id = p.id
+    JOIN parcelas p ON h.id_parcela = p.id
     ${filtro}
-    ORDER BY h.ejecutado_en DESC
+    ORDER BY h.fecha_registro DESC, h.id DESC
     LIMIT 40
   `;
 
@@ -1895,27 +1897,27 @@ app.get("/api/alertas-agro/:id_usuario", (req, res) => {
       p.longitud,
       p.poligono_json,
       COALESCE(MAX(c.nombre), 'Cultivo General') AS cultivo,
-      MAX(d.codigo) AS codigo_mac,
+      MAX(d.codigo_mac) AS codigo_mac,
       (
         SELECT t.humedad_suelo
         FROM datos_telemetria t
-        JOIN dispositivos d2 ON t.dispositivo_id = d2.id
-        WHERE d2.parcela_id = p.id
-        ORDER BY t.registrado_en DESC
+        JOIN dispositivos d2 ON t.id_dispositivo = d2.id
+        WHERE d2.id_parcela = p.id
+        ORDER BY t.fecha_registro DESC
         LIMIT 1
       ) AS ultima_humedad_suelo,
       (
         SELECT t.temperatura
         FROM datos_telemetria t
-        JOIN dispositivos d2 ON t.dispositivo_id = d2.id
-        WHERE d2.parcela_id = p.id
-        ORDER BY t.registrado_en DESC
+        JOIN dispositivos d2 ON t.id_dispositivo = d2.id
+        WHERE d2.id_parcela = p.id
+        ORDER BY t.fecha_registro DESC
         LIMIT 1
       ) AS ultima_temp_sensor
     FROM parcelas p
     LEFT JOIN campos cm ON cm.id = p.id_campo
-    LEFT JOIN cultivos c ON c.parcela_id = p.id
-    LEFT JOIN dispositivos d ON d.parcela_id = p.id
+    LEFT JOIN cultivos c ON c.id_parcela = p.id
+    LEFT JOIN dispositivos d ON d.id_parcela = p.id
     WHERE p.id_usuario = ?
     GROUP BY p.id, p.id_campo, cm.nombre, p.campo_general, p.nombre, p.umbral_humedad, p.modo_riego, p.latitud, p.longitud, p.poligono_json
     ORDER BY p.id ASC
@@ -2060,8 +2062,8 @@ app.post("/api/telemetria", (req, res) => {
       p.longitud,
       p.area_m2
     FROM dispositivos d
-    LEFT JOIN parcelas p ON d.parcela_id = p.id
-    WHERE d.codigo = ? AND d.estado = 'activo'
+    LEFT JOIN parcelas p ON d.id_parcela = p.id
+    WHERE d.codigo_mac = ? AND d.estado = 'activo'
   `;
 
   db.query(queryBuscar, [codigo_mac], (err, resultados) => {
@@ -2267,9 +2269,9 @@ app.post("/api/telemetria", (req, res) => {
         }
 
         const qHorario = `
-          SELECT pr.dias_semana, TIME_FORMAT(pr.hora_inicio, '%H:%i') AS hora_inicio, pr.duracion_minutos
+          SELECT pr.frecuencia AS dias_semana, TIME_FORMAT(pr.hora_inicio, '%H:%i') AS hora_inicio, pr.duracion_minutos
           FROM programaciones_riego pr
-          JOIN dispositivos d ON d.parcela_id = pr.id_parcela
+          JOIN dispositivos d ON d.id_parcela = pr.id_parcela
           WHERE d.id = ? AND pr.activo = 1
         `;
 
@@ -2339,12 +2341,12 @@ app.get("/api/telemetria", (req, res) => {
   const params = [];
 
   if (parcela_id && parcela_id !== "todas") {
-    condiciones.push("(t.parcela_id = ? OR p.id = ?)");
+    condiciones.push("(d.id_parcela = ? OR p.id = ?)");
     params.push(parcela_id, parcela_id);
   }
 
   if (codigo_mac && codigo_mac !== "todos") {
-    condiciones.push("d.codigo = ?");
+    condiciones.push("d.codigo_mac = ?");
     params.push(codigo_mac);
   }
 
@@ -2356,20 +2358,19 @@ app.get("/api/telemetria", (req, res) => {
         MAX(t.id) AS id,
         ROUND(AVG(t.temperatura), 1) AS temperatura,
         ROUND(AVG(t.humedad_suelo), 1) AS humedad_suelo,
-        ROUND(AVG(t.humedad), 1) AS humedad_aire,
-        ROUND(AVG(t.ph), 2) AS ph,
-        FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(t.registrado_en) / 5) * 5) AS fecha_registro,
+        ROUND(AVG(t.humedad_aire), 1) AS humedad_aire,
+        FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(t.fecha_registro) / 5) * 5) AS fecha_registro,
         CASE 
-          WHEN COUNT(DISTINCT d.codigo) = 1 THEN MAX(d.codigo) 
+          WHEN COUNT(DISTINCT d.codigo_mac) = 1 THEN MAX(d.codigo_mac) 
           ELSE 'RED_PARCELA' 
         END AS codigo_mac,
-        COALESCE(MAX(p.id), MAX(t.parcela_id)) AS id_parcela,
+        COALESCE(MAX(p.id), MAX(d.id_parcela)) AS id_parcela,
         MAX(p.nombre) AS parcela
     FROM datos_telemetria t
-    LEFT JOIN dispositivos d ON t.dispositivo_id = d.id
-    LEFT JOIN parcelas p ON COALESCE(t.parcela_id, d.parcela_id) = p.id
+    LEFT JOIN dispositivos d ON t.id_dispositivo = d.id
+    LEFT JOIN parcelas p ON d.id_parcela = p.id
     ${filtroSQL}
-    GROUP BY FLOOR(UNIX_TIMESTAMP(t.registrado_en) / 5)
+    GROUP BY FLOOR(UNIX_TIMESTAMP(t.fecha_registro) / 5)
     ORDER BY fecha_registro DESC
     LIMIT 30
   `;
@@ -2393,7 +2394,7 @@ app.get("/api/telemetria", (req, res) => {
 app.get("/api/diseno2d/:id_parcela", (req, res) => {
   const { id_parcela } = req.params;
 
-  const query = "SELECT * FROM disenos_2d WHERE parcela_id = ? LIMIT 1";
+  const query = "SELECT * FROM disenos_2d WHERE id_parcela = ? LIMIT 1";
   db.query(query, [id_parcela], (err, resultados) => {
     if (err) {
       console.error("❌ Error al consultar diseño 2D:", err);
@@ -2425,8 +2426,8 @@ app.get("/api/diseno2d/:id_parcela", (req, res) => {
       existe: true,
       diseno: {
         id: fila.id,
-        id_parcela: fila.parcela_id,
-        parcela_id: fila.parcela_id,
+        id_parcela: fila.id_parcela,
+        parcela_id: fila.id_parcela,
         nombre: fila.nombre,
         ancho_metros: parseFloat(datos.ancho_metros) || 100,
         alto_metros: parseFloat(datos.alto_metros) || 80,
@@ -2469,7 +2470,7 @@ app.post("/api/diseno2d/:id_parcela", (req, res) => {
   const titulo = nombre || `Plano 2D - Parcela ${id_parcela}`;
 
   db.query(
-    "SELECT id FROM disenos_2d WHERE parcela_id = ? LIMIT 1",
+    "SELECT id FROM disenos_2d WHERE id_parcela = ? LIMIT 1",
     [id_parcela],
     (errSelect, rows) => {
       if (errSelect) {
@@ -2500,7 +2501,7 @@ app.post("/api/diseno2d/:id_parcela", (req, res) => {
         );
       } else {
         db.query(
-          "INSERT INTO disenos_2d (campo_id, parcela_id, usuario_id, nombre, datos_json) VALUES (?, ?, ?, ?, ?)",
+          "INSERT INTO disenos_2d (campo_id, id_parcela, usuario_id, nombre, datos_json) VALUES (?, ?, ?, ?, ?)",
           [cid, id_parcela, uid, titulo, datosStr],
           (errInsert) => {
             if (errInsert) {
@@ -2591,7 +2592,7 @@ function decodificarEntidadesBasicas(str) {
     .replace(/>/g, ">")
     .replace(/"/g, '"')
     .replace(/'/g, "'")
-    .replace(/ /g, " ");
+    .replace(/ /g, " ");
 }
 
 function limpiarTextoXml(str) {
@@ -2864,20 +2865,20 @@ function guardarNoticiasEnCache(noticias, callback) {
       };
 
       const urlSerializada = JSON.stringify(payloadNoticia);
-      const publicadoEn = payloadNoticia.fecha
+      const fechaPublicacion = payloadNoticia.fecha
         ? `${payloadNoticia.fecha} 00:00:00`
         : new Date();
 
       const qInsert = `
-        INSERT INTO noticias_agro_cache (id, titulo, resumen, url, fuente, publicado_en, cacheado_en)
+        INSERT INTO noticias_agro_cache (id, titulo, resumen, url, fuente, fecha_publicacion, creado_en)
         VALUES (?, ?, ?, ?, ?, ?, NOW())
         ON DUPLICATE KEY UPDATE
           titulo = VALUES(titulo),
           resumen = VALUES(resumen),
           url = VALUES(url),
           fuente = VALUES(fuente),
-          publicado_en = VALUES(publicado_en),
-          cacheado_en = NOW()
+          fecha_publicacion = VALUES(fecha_publicacion),
+          creado_en = NOW()
       `;
 
       db.query(
@@ -2888,7 +2889,7 @@ function guardarNoticiasEnCache(noticias, callback) {
           payloadNoticia.resumen,
           urlSerializada,
           payloadNoticia.fuente,
-          publicadoEn,
+          fechaPublicacion,
         ],
         (errIns) => {
           if (errIns && !primerError) primerError = errIns;
@@ -2930,10 +2931,11 @@ function parsearFilaNoticiaCache(row, idx) {
     return null;
   }
 
+  const fechaRaw = row && (row.fecha_publicacion || row.publicado_en);
   const fechaStr =
     extra.fecha ||
-    (row && row.publicado_en
-      ? new Date(row.publicado_en).toISOString().split("T")[0]
+    (fechaRaw
+      ? new Date(fechaRaw).toISOString().split("T")[0]
       : new Date().toISOString().split("T")[0]);
 
   return {
@@ -2959,9 +2961,9 @@ app.get("/api/noticias-agro", (req, res) => {
       resumen,
       url,
       fuente,
-      publicado_en,
-      cacheado_en,
-      TIMESTAMPDIFF(HOUR, cacheado_en, NOW()) AS horas_transcurridas
+      fecha_publicacion,
+      creado_en,
+      TIMESTAMPDIFF(HOUR, creado_en, NOW()) AS horas_transcurridas
     FROM noticias_agro_cache
     ORDER BY id ASC
   `;
@@ -2987,7 +2989,7 @@ app.get("/api/noticias-agro", (req, res) => {
     if (cacheValido) {
       return res.json({
         origen: "cache",
-        actualizado_en: rows[0].cacheado_en,
+        actualizado_en: rows[0].creado_en,
         proxima_actualizacion_horas: Math.max(1, 72 - horasTranscurridas),
         noticias: listaCache,
       });
@@ -3127,11 +3129,11 @@ app.get("/api/reportes/consolidado", (req, res) => {
       p.latitud,
       p.longitud,
       COALESCE(MAX(c.nombre), 'Cultivo General') AS cultivo,
-      COALESCE(MAX(d.codigo), 'Sin vincular') AS codigo_mac
+      COALESCE(MAX(d.codigo_mac), 'Sin vincular') AS codigo_mac
     FROM parcelas p
     LEFT JOIN campos cm ON cm.id = p.id_campo
-    LEFT JOIN cultivos c ON c.parcela_id = p.id
-    LEFT JOIN dispositivos d ON d.parcela_id = p.id
+    LEFT JOIN cultivos c ON c.id_parcela = p.id
+    LEFT JOIN dispositivos d ON d.id_parcela = p.id
     WHERE p.id_usuario = ? ${filtroParcelaSQL}
     GROUP BY 
       p.id, p.id_campo, cm.nombre, p.campo_general, p.nombre, p.umbral_humedad, p.modo_riego, p.latitud, p.longitud
@@ -3182,18 +3184,18 @@ app.get("/api/reportes/consolidado", (req, res) => {
         t.id,
         t.temperatura,
         t.humedad_suelo,
-        COALESCE(t.humedad, 0) AS humedad_aire,
-        t.registrado_en AS fecha_registro,
-        COALESCE(d.codigo, 'Sin vincular') AS codigo_mac,
+        COALESCE(t.humedad_aire, 0) AS humedad_aire,
+        t.fecha_registro,
+        COALESCE(d.codigo_mac, 'Sin vincular') AS codigo_mac,
         COALESCE(c.nombre, 'Cultivo General') AS cultivo,
         p.id AS id_parcela,
         COALESCE(p.nombre, 'Sin parcela') AS parcela
       FROM datos_telemetria t
-      LEFT JOIN dispositivos d ON t.dispositivo_id = d.id
-      LEFT JOIN parcelas p ON COALESCE(t.parcela_id, d.parcela_id) = p.id
-      LEFT JOIN cultivos c ON c.parcela_id = p.id
+      LEFT JOIN dispositivos d ON t.id_dispositivo = d.id
+      LEFT JOIN parcelas p ON d.id_parcela = p.id
+      LEFT JOIN cultivos c ON c.id_parcela = p.id
       WHERE (p.id_usuario = ? OR p.id_usuario IS NULL) ${filtroParcelaTel}
-      ORDER BY t.registrado_en DESC, t.id DESC
+      ORDER BY t.fecha_registro DESC, t.id DESC
       LIMIT 500
     `;
 
@@ -3213,13 +3215,13 @@ app.get("/api/reportes/consolidado", (req, res) => {
         SELECT 
           pr.id,
           p.nombre AS parcela,
-          'Programado' AS dias_semana,
+          COALESCE(pr.frecuencia, 'Programado') AS dias_semana,
           TIME_FORMAT(pr.hora_inicio, '%H:%i') AS hora_inicio,
           pr.duracion_minutos,
           pr.activo
         FROM programaciones_riego pr
-        JOIN parcelas p ON p.id_usuario = ?
-        WHERE 1=1 ${filtroParcelaProg}
+        JOIN parcelas p ON pr.id_parcela = p.id
+        WHERE p.id_usuario = ? ${filtroParcelaProg}
         ORDER BY p.nombre ASC, pr.hora_inicio ASC
       `;
 
@@ -3241,14 +3243,14 @@ app.get("/api/reportes/consolidado", (req, res) => {
           SELECT 
             h.id,
             p.nombre AS parcela,
-            'Sistema' AS origen,
-            'EVENTO' AS accion,
-            '' AS detalle,
-            NOW() AS fecha_registro
+            COALESCE(h.origen, 'Sistema') AS origen,
+            COALESCE(h.accion, 'EVENTO') AS accion,
+            COALESCE(h.detalle, '') AS detalle,
+            h.fecha_registro
           FROM historial_riego h
-          JOIN parcelas p ON p.id_usuario = ?
-          WHERE 1=1 ${filtroParcelaHist}
-          ORDER BY h.id DESC
+          JOIN parcelas p ON h.id_parcela = p.id
+          WHERE p.id_usuario = ? ${filtroParcelaHist}
+          ORDER BY h.fecha_registro DESC, h.id DESC
           LIMIT 200
         `;
 
