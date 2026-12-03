@@ -25,7 +25,11 @@ let actualizandoAhora = false;
 let ultimaParcelaEncuadradaId = null;
 let ultimoNodoEnfocadoKey = null;
 
-const ASIR_IO_API_URL_PANEL = "http://localhost:5000";
+const ASIR_IO_API_URL_PANEL =
+  window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1"
+    ? window.location.origin
+    : "";
 
 document.addEventListener("DOMContentLoaded", () => {
   inicializarSensoresVivo();
@@ -41,7 +45,10 @@ window.addEventListener("beforeunload", () => {
 // =========================================================================
 
 async function inicializarSensoresVivo() {
-  if (typeof usuarioSesion === "undefined" || !usuarioSesion) return;
+  if (typeof usuarioSesion === "undefined" || !usuarioSesion) {
+    mostrarEstadoSinNodos();
+    return;
+  }
 
   await actualizarTelemetriaVivo();
 
@@ -311,6 +318,8 @@ async function cargarEsquemasIoUsuario(parcelas) {
   await Promise.all(
     listaParcelas.map(async (p) => {
       const pid = String(p.id);
+      if (!ASIR_IO_API_URL_PANEL) return;
+
       try {
         const urlLista = `${ASIR_IO_API_URL_PANEL}/api/esquemas?id_usuario=${encodeURIComponent(usuarioSesion.id)}&id_parcela=${encodeURIComponent(pid)}`;
         const resp = await fetch(urlLista);
@@ -945,7 +954,7 @@ function renderizarTarjetasNodosEsp32() {
 
 function inicializarMapaPanel() {
   const cont = document.getElementById("mapaPanelSensores");
-  if (!cont || mapaPanel) return;
+  if (!cont || mapaPanel || typeof L === "undefined") return;
 
   mapaPanel = L.map("mapaPanelSensores", {
     zoomControl: true,
@@ -963,7 +972,7 @@ function inicializarMapaPanel() {
 
 function inicializarMapaContornoClima() {
   const cont = document.getElementById("mapaContornoClima");
-  if (!cont || mapaContornoClima) return;
+  if (!cont || mapaContornoClima || typeof L === "undefined") return;
 
   mapaContornoClima = L.map("mapaContornoClima", {
     zoomControl: true,
@@ -1062,7 +1071,11 @@ function puntoEnPoligono(lat, lng, polyLatLngs) {
 }
 
 function centroidePoligono(polyLatLngs, fallbackLatLng) {
-  if (!Array.isArray(polyLatLngs) || polyLatLngs.length === 0) {
+  if (
+    !Array.isArray(polyLatLngs) ||
+    polyLatLngs.length === 0 ||
+    typeof L === "undefined"
+  ) {
     return fallbackLatLng;
   }
   let sumLat = 0;
@@ -1083,6 +1096,7 @@ function centroidePoligono(polyLatLngs, fallbackLatLng) {
 }
 
 function actualizarMapaParcelaYNodos(parcela, lecturas) {
+  if (typeof L === "undefined") return;
   if (!mapaPanel) inicializarMapaPanel();
   if (!mapaContornoClima) inicializarMapaContornoClima();
   if (!mapaPanel) return;
@@ -1729,6 +1743,8 @@ function renderizarDetalleNodoSeleccionado() {
 }
 
 function renderizarGraficasNodo(lecturas) {
+  if (typeof Chart === "undefined") return;
+
   const serie = lecturas.slice(0, 20).reverse();
   const labels = serie.map((d) =>
     new Date(d.fecha_registro).toLocaleTimeString([], {
